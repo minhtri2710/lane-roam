@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "beowulf.lane",
+	"version": "0.1.0",
+	"title": "Heavy lane",
+	"description": "One heavy command at a time per machine: agents run test suites and builds through it, the others wait in line, and people see who runs and who waits.",
+	"icon": "build",
+	"requires": ["pi.harness", "pi.sessions", "pi.environments", "pi.tools"]
+}

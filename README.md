@@ -1,0 +1,54 @@
+# Heavy lane
+
+One heavy command at a time per machine. When several agents start test suites or builds at once, everything gets slow
+and tests fail for no reason of their own. With this plugin they take turns.
+
+## Use
+
+Agents get one tool, `run`, behind code mode in `beowulf__lane__tools`, and a line in their prompt that says when to
+use it: for whole test suites, browser tests and full builds. It waits for its turn, runs the command with the agent's
+own `bash`, and answers what `bash` answers. Subagents and all sessions on a machine share its line, first come, first
+served.
+
+While a heavy command runs or waits, the coding app's rail shows the line of each machine: the session, the command and
+its place. X stops a command that runs or takes one out of the line; the agent is told that a person did it. You need
+Stop on that session. You see the command only if you may read the session; other sessions show without a name.
+
+A place's Settings, under Agent tools, switches the tool off there.
+
+## When the lane is free again
+
+A place in the line is an object that the session's worker holds on the server for as long as the call runs. Nothing is
+stored, so nothing stale can stay behind: the place goes when the command ends, fails, runs out of time or is stopped,
+and also when the worker or Pi itself stops, restarts or crashes.
+
+A worker that is killed outright leaves its command running. So each command gets a small watcher that kills it within
+about a second once its worker is gone, and each command starts two seconds after its turn comes.
+
+## Good to know
+
+- A command may run for an hour unless the agent gives another `timeout`. Waiting in line does not count.
+- The agents are told to use the lane; nothing stops one from running a test suite with plain `bash`. Commands people
+  start themselves are not in the line either.
+- A plugin that judges `bash` commands sees one more line before the command: the watcher's.
+- The watcher needs a machine where Pi Roam starts `bash` itself, on macOS or Linux. In a sandbox or on a remote machine
+  a command whose worker was killed may go on for a while after the lane is free.
+- A worker that is frozen, not dead, is taken as gone after about 30 seconds: the next command then starts while the
+  frozen worker's command still runs.
+- A command that moves a process into a process group of its own (`setsid`, some daemons) takes it out of the watcher's
+  reach, as it does for `bash`.
+- After an update of this plugin the running command keeps its place; those waiting may change order.
+
+## Different from the lane in bb-bots
+
+- No command line with a process id, no waiting in rounds and no exit code 75: one tool call waits and runs.
+- No load figures of the machine beside the line.
+
+## Develop
+
+```sh
+npm install --ignore-scripts
+npm run link
+npm run check
+npm test
+```
