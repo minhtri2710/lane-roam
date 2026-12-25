@@ -1,6 +1,7 @@
-// The line on a server, its seats held by stand-ins of the sessions' workers: whose seat is whose.
+// The line on a server, its seats held by stand-ins of the sessions' workers: whose seat is whose, and who may start
+// while the server's part is loaded anew.
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { appendFileSync, cpSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
@@ -11,7 +12,9 @@ import {
 	type PiRoamPrincipal,
 	type SessionId,
 	sessionOf,
+	sleep,
 	until,
+	withCancel,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
@@ -25,6 +28,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { Seat, SeatCommand } from "../contract.ts";
+import { turnOf } from "../src/run.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -80,4 +84,41 @@ it("keeps the seats of two sessions apart that chose the same id", async () => {
 			assert.deepEqual(running.turn.value, { ahead: 0, started: true, stopped: false });
 		}),
 	);
+});
+
+it("lets no one start after a reload before the one that runs could say so", async () => {
+	const [one, two] = [await madeSession("Runs"), await madeSession("Waits")];
+	await asWorker(one, (first) =>
+		asWorker(two, async (second) => {
+			const held = await hold(one, "runs", first);
+			assert.equal(await held.start({}, first), true);
+			const next = await hold(two, "waits", second);
+			// A link that was lost for a moment: the seat comes back behind the other.
+			held.release();
+			const back = await hold(one, "runs", first);
+			await until(back.turn, ({ started }) => started, within("its mark", first));
+			const waiting = withCancel(second);
+			let taken = false;
+			const taking = turnOf(next, async () => {}, waiting.context as Call).then(
+				() => {
+					taken = true;
+				},
+				() => {},
+			);
+			appendFileSync(join(plugin, "server.ts"), "\nexport const applied = 1;\n");
+			const applied = t.apply(context);
+			await until(back.turn, ({ started }) => !started, within("the reload", first));
+			await sleep(3000, context);
+			assert.equal(taken, false);
+			assert.equal(await back.start({}, first), true);
+			await applied;
+			await sleep(5000, context);
+			assert.equal(taken, false);
+			back.release();
+			await taking;
+			assert.equal(taken, true);
+			waiting.cancel();
+		}),
+	);
+	assert.deepEqual(t.errors, []);
 });

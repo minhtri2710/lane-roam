@@ -34,10 +34,12 @@ about a second once its worker is gone, and each command starts two seconds afte
 - The watcher needs a machine where Pi Roam starts `bash` itself, on macOS or Linux. In a sandbox or on a remote machine
   a command whose worker was killed may go on for a while after the lane is free.
 - A worker that is frozen, not dead, is taken as gone after about 30 seconds: the next command then starts while the
-  frozen worker's command still runs.
+  frozen worker's command still runs. Once that worker is back its command is ended, and its agent is told to run it
+  again.
 - A command that moves a process into a process group of its own (`setsid`, some daemons) takes it out of the watcher's
   reach, as it does for `bash`.
 - After an update of this plugin the running command keeps its place; those waiting may change order.
+  For five seconds after an update or a start of Pi no command starts, so that one that still runs can say so.
 
 ## Different from the lane in bb-bots
 

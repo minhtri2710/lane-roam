@@ -13,8 +13,10 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { type HeldSeat, turnOf, whileRunning } from "../src/run.ts";
 
+const ctx = BACKGROUND_CONTEXT as Ctx<PiRoamPrincipal>;
+
 /** Runs `wait` until a timer ends it; `round` throws once it went round too often for one that yields. */
-async function rounds(wait: (round: () => void, ctx: Ctx<PiRoamPrincipal>) => Promise<void>): Promise<number> {
+async function rounds(wait: (round: () => void, ctx: Ctx<PiRoamPrincipal>) => Promise<unknown>): Promise<number> {
 	let count = 0;
 	const { context, cancel } = withCancel(BACKGROUND_CONTEXT);
 	const round = () => {
@@ -52,4 +54,9 @@ it("waits for the next change of its place while the value read lags behind the 
 		turnOf({ turn, start: async () => false } as unknown as HeldSeat, async () => round(), ctx),
 	);
 	assert.equal(count, 2);
+});
+
+it("gives up a command whose turn went to another", async () => {
+	const turn = constant({ ahead: 1, started: false, stopped: false });
+	assert.equal(await whileRunning({ turn, start: async () => false } as unknown as HeldSeat, ctx), "lost");
 });

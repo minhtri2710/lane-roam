@@ -64,10 +64,10 @@ export function runTool(session: () => SessionId, harness: () => OpenHarness | u
 				await api.details({ ahead: 0, running: true }, context);
 				const run = withCancel(context);
 				const watch = withCancel(context);
-				let stopped = false;
+				let ended: Awaited<ReturnType<typeof whileRunning>> | undefined;
 				void chord((inner) => whileRunning(seat, inner), watch.context).then(
-					() => {
-						stopped = true;
+					(why) => {
+						ended = why;
 						run.cancel();
 					},
 					() => {},
@@ -84,7 +84,7 @@ export function runTool(session: () => SessionId, harness: () => OpenHarness | u
 						? { ...answer, isError: true, ...(result === undefined ? {} : { structuredOutput: result }) }
 						: { ...answer, structuredOutput: result };
 				} catch (error) {
-					throw stopped ? stoppedByPerson() : error;
+					throw ended === "stopped" ? stoppedByPerson() : ended === "lost" ? lostTurn() : error;
 				} finally {
 					watch.cancel();
 				}
@@ -95,6 +95,12 @@ export function runTool(session: () => SessionId, harness: () => OpenHarness | u
 
 const stoppedByPerson = () =>
 	forbidden("A person stopped this command in the heavy lane. Don't run it again unless they ask.");
+
+const lostTurn = () =>
+	new Error(
+		"This command was ended: the heavy lane lost touch with it and gave its turn to another. Run it again to wait for " +
+			"a new turn.",
+	);
 
 export type HeldSeat = Awaited<ReturnType<typeof seatOf>>;
 const seatOf = (ctx: Call, params: ParamsOf<typeof Seat>) => ctx.get(Seat, params);
@@ -116,12 +122,18 @@ export async function turnOf(seat: HeldSeat, tell: (ahead: number) => Promise<vo
 	}
 }
 
-/** Resolves once a person stops `seat`; after a reload of the server's part it says again that the command runs. */
-export async function whileRunning(seat: HeldSeat, ctx: Call): Promise<void> {
-	for (;;) {
+/**
+ * Resolves once the command must end: a person stopped `seat`, or its turn is `lost` to another. After a reload of the
+ * server's part it says again that the command runs.
+ */
+export async function whileRunning(seat: HeldSeat, ctx: Call): Promise<"stopped" | "lost"> {
+	for (let refused = false; ; ) {
 		const { stopped } = await until(seat.turn, (now) => now.stopped || !now.started, ctx);
-		if (stopped) return;
-		await seat.start({}, ctx);
+		if (stopped) return "stopped";
+		const runs = await seat.start({}, ctx);
+		// Refused once, it may be stopped, or not listed yet.
+		if (!runs && refused) return "lost";
+		refused = !runs;
 		// `turn` may lag behind the answer: without a timer this would go round and never yield.
 		await sleep(SETTLE_MS, ctx);
 	}

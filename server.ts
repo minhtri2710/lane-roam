@@ -15,6 +15,7 @@ import {
 	type Presence,
 	SessionId,
 	type Static,
+	sleep,
 	type TickName,
 } from "@earendil-works/pi-roam/v1";
 import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
@@ -24,6 +25,9 @@ import { LANE_SWITCHES, Lane, LaneTools, Seat, SeatCommand, SeatId, SeatRow } fr
 import { lanePlugin } from "./plugin.ts";
 
 const Switches = lanePlugin.thingValue(LaneTools, "switches", switchesValue(LANE_SWITCHES));
+
+/** How long a load of this part leaves a command that ran before it to say so (`whileRunning`): until then none starts. */
+const RECLAIM_MS = 5000;
 
 /** A worker chooses its seat's id, so only its session's id makes it one seat. */
 const SeatKey = obj({ session: SessionId, seat: SeatId });
@@ -45,8 +49,12 @@ type Mark = { readonly startedAt?: EpochMs; readonly stopped?: true };
 /** By `keyOf`. */
 type Marks = Readonly<Record<string, Mark>>;
 
-/** Each machine's line: the command that runs, then the others as they came. */
-export function lineOf(references: readonly Presence<typeof Seat, PiRoamPrincipal>[], marks: Marks): SeatRow[] {
+/** Each machine's line: the command that runs, then the others as they came; no one's turn while `reclaiming`. */
+export function lineOf(
+	references: readonly Presence<typeof Seat, PiRoamPrincipal>[],
+	marks: Marks,
+	reclaiming: boolean,
+): SeatRow[] {
 	const ahead = new Map<string, number>();
 	const seats = references.map(({ params }) => ({ ...params, ...marks[keyOf(params)] }));
 	const running = seats.filter(({ startedAt }) => startedAt !== undefined);
@@ -58,7 +66,7 @@ export function lineOf(references: readonly Presence<typeof Seat, PiRoamPrincipa
 			seat,
 			session,
 			machine,
-			ahead: before,
+			ahead: reclaiming && startedAt === undefined ? Math.max(before, 1) : before,
 			stopped: stopped === true,
 			...(startedAt === undefined ? {} : { startedAt }),
 		};
@@ -91,7 +99,14 @@ export default defineFacet((host) => {
 
 	host.serve(Line, (_params, self) => {
 		const marks = self.writable<Marks>({});
-		const seats = self.derive([host.references(Seat), marks], ([references, now]) => lineOf(references, now));
+		const reclaiming = self.writable(true);
+		self.onLive(async (ctx) => {
+			await sleep(RECLAIM_MS, ctx);
+			reclaiming.set(false);
+		});
+		const seats = self.derive([host.references(Seat), marks, reclaiming], ([references, now, waits]) =>
+			lineOf(references, now, waits),
+		);
 		const rowOf = (key: SeatKey) => seats.value.find((row) => keyOf(row) === keyOf(key));
 		const mark = (seat: SeatKey, change: Mark) => {
 			const held = new Set(seats.value.map(keyOf));

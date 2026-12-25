@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 - Fixed: a session could stop another session's command, or start beside it, by choosing the same id for its place.
+- Fixed: after an update of the plugin a waiting command could start beside the one that ran. None starts now for five
+  seconds, and a command whose turn went to another is ended instead of running on beside it.
 
 ## [0.1.0]
 
