@@ -6,6 +6,7 @@
 - Fixed: after an update of the plugin a waiting command could start beside the one that ran. None starts now for five
   seconds, and a command whose turn went to another is ended instead of running on beside it.
 - Fixed: after a short loss of the link to Pi, Stop no longer reached a running command.
+- Fixed: `npm run link` made links that lead nowhere when Pi Roam is not installed; it says so now.
 
 ## [0.1.0]
 
