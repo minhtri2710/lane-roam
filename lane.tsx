@@ -50,7 +50,7 @@ function MachineLine({
 				</SideNavigation.GroupLabel>
 				<SideNavigation.List className={styles.list}>
 					{seats.map((row) => (
-						<Seat key={row.seat} row={row} />
+						<Seat key={`${row.session}/${row.seat}`} row={row} />
 					))}
 				</SideNavigation.List>
 			</SideNavigation.Group>

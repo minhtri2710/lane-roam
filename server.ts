@@ -13,6 +13,8 @@ import {
 	obj,
 	type PiRoamPrincipal,
 	type Presence,
+	SessionId,
+	type Static,
 	type TickName,
 } from "@earendil-works/pi-roam/v1";
 import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
@@ -23,24 +25,30 @@ import { lanePlugin } from "./plugin.ts";
 
 const Switches = lanePlugin.thingValue(LaneTools, "switches", switchesValue(LANE_SWITCHES));
 
+/** A worker chooses its seat's id, so only its session's id makes it one seat. */
+const SeatKey = obj({ session: SessionId, seat: SeatId });
+type SeatKey = Static<typeof SeatKey>;
+const keyOf = ({ session, seat }: SeatKey) => `${session}/${seat}`;
+
 /** The lines of all machines, from who holds a `Seat` now. Marks of a seat no longer held mean nothing. */
 const Line = lanePlugin.local("line", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: {
 		seats: arr(SeatRow),
-		start: method(obj({ seat: SeatId }), bool()),
-		stop: method(obj({ seat: SeatId })),
+		start: method(SeatKey, bool()),
+		stop: method(SeatKey),
 	},
 });
 
 type Mark = { readonly startedAt?: EpochMs; readonly stopped?: true };
+/** By `keyOf`. */
 type Marks = Readonly<Record<string, Mark>>;
 
 /** Each machine's line: the command that runs, then the others as they came. */
 export function lineOf(references: readonly Presence<typeof Seat, PiRoamPrincipal>[], marks: Marks): SeatRow[] {
 	const ahead = new Map<string, number>();
-	const seats = references.map(({ params }) => ({ ...params, ...marks[params.seat] }));
+	const seats = references.map(({ params }) => ({ ...params, ...marks[keyOf(params)] }));
 	const running = seats.filter(({ startedAt }) => startedAt !== undefined);
 	const waiting = seats.filter(({ startedAt }) => startedAt === undefined);
 	return [...running, ...waiting].map(({ seat, session, machine, startedAt, stopped }) => {
@@ -84,15 +92,17 @@ export default defineFacet((host) => {
 	host.serve(Line, (_params, self) => {
 		const marks = self.writable<Marks>({});
 		const seats = self.derive([host.references(Seat), marks], ([references, now]) => lineOf(references, now));
-		const mark = (seat: string, change: Mark) => {
-			const held = new Set(seats.value.map((row) => row.seat));
+		const rowOf = (key: SeatKey) => seats.value.find((row) => keyOf(row) === keyOf(key));
+		const mark = (seat: SeatKey, change: Mark) => {
+			const held = new Set(seats.value.map(keyOf));
 			const kept = Object.entries(marks.value).filter(([each]) => held.has(each));
-			marks.set({ ...Object.fromEntries(kept), [seat]: { ...marks.value[seat], ...change } });
+			const key = keyOf(seat);
+			marks.set({ ...Object.fromEntries(kept), [key]: { ...marks.value[key], ...change } });
 		};
 		return {
 			seats,
-			start: async ({ seat }) => {
-				const row = seats.value.find((each) => each.seat === seat);
+			start: async (seat) => {
+				const row = rowOf(seat);
 				if (row === undefined || row.stopped) return false;
 				if (row.startedAt !== undefined) return true;
 				if (seats.value.some(({ machine, startedAt }) => machine === row.machine && startedAt !== undefined))
@@ -100,8 +110,8 @@ export default defineFacet((host) => {
 				mark(seat, { startedAt: epochNow() });
 				return true;
 			},
-			stop: async ({ seat }) => {
-				if (seats.value.some((row) => row.seat === seat)) mark(seat, { stopped: true });
+			stop: async (seat) => {
+				if (rowOf(seat) !== undefined) mark(seat, { stopped: true });
 				return null;
 			},
 		};
@@ -109,11 +119,11 @@ export default defineFacet((host) => {
 
 	host.serve(
 		Seat,
-		({ seat }, _principal, _admitted, self) => {
+		({ session, seat }, _principal, _admitted, self) => {
 			const line = self.get(Line, {});
 			return {
 				turn: self.derive([line.seats], ([seats]) => {
-					const row = seats.find((each) => each.seat === seat);
+					const row = seats.find((each) => each.seat === seat && each.session === session);
 					// Not listed yet: not its turn.
 					return {
 						ahead: row?.ahead ?? 1,
@@ -121,7 +131,7 @@ export default defineFacet((host) => {
 						stopped: row?.stopped === true,
 					};
 				}),
-				start: (_args, ctx) => line.start({ seat }, ctx),
+				start: (_args, ctx) => line.start({ session, seat }, ctx),
 			};
 		},
 		{ admit: ownWorker },
@@ -140,7 +150,8 @@ export default defineFacet((host) => {
 			const references = host.references(Seat);
 			return {
 				command: () => self.derive([references], ([now]) => mine(now)?.params.command ?? ""),
-				end: async (_args, ctx) => (mine(references.value) === undefined ? null : line.stop({ seat }, ctx)),
+				end: async (_args, ctx) =>
+					mine(references.value) === undefined ? null : line.stop({ session, seat }, ctx),
 			};
 		},
 		{ admit: bySession },
