@@ -60,3 +60,15 @@ it("gives up a command whose turn went to another", async () => {
 	const turn = constant({ ahead: 1, started: false, stopped: false });
 	assert.equal(await whileRunning({ turn, start: async () => false } as unknown as HeldSeat, ctx), "lost");
 });
+
+it("still sees a stop after a call that failed", async () => {
+	const turns = [
+		{ ahead: 0, started: false, stopped: false },
+		{ ahead: 0, started: false, stopped: true },
+	];
+	const turn = { watch: (context: Context) => constant(turns.shift()!).watch(context) };
+	const start = async () => {
+		throw new Error("the link is down");
+	};
+	assert.equal(await whileRunning({ turn, start } as unknown as HeldSeat, ctx), "stopped");
+});

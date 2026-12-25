@@ -128,12 +128,17 @@ export async function turnOf(seat: HeldSeat, tell: (ahead: number) => Promise<vo
  */
 export async function whileRunning(seat: HeldSeat, ctx: Call): Promise<"stopped" | "lost"> {
 	for (let refused = false; ; ) {
-		const { stopped } = await until(seat.turn, (now) => now.stopped || !now.started, ctx);
-		if (stopped) return "stopped";
-		const runs = await seat.start({}, ctx);
-		// Refused once, it may be stopped, or not listed yet.
-		if (!runs && refused) return "lost";
-		refused = !runs;
+		try {
+			const { stopped } = await until(seat.turn, (now) => now.stopped || !now.started, ctx);
+			if (stopped) return "stopped";
+			const runs = await seat.start({}, ctx);
+			// Refused once, it may be stopped, or not listed yet.
+			if (!runs && refused) return "lost";
+			refused = !runs;
+		} catch (error) {
+			// The call ended; else the link is down for a while, and a stop must still arrive after it.
+			if (ctx.abortSignal?.aborted) throw error;
+		}
 		// `turn` may lag behind the answer: without a timer this would go round and never yield.
 		await sleep(SETTLE_MS, ctx);
 	}
