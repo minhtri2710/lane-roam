@@ -4,13 +4,16 @@ import {
 	allow,
 	arr,
 	bool,
+	type Context,
 	constant,
 	defineFacet,
 	deny,
-	type EpochMs,
+	EpochMs,
 	epochNow,
+	map,
 	method,
 	obj,
+	opt,
 	type PiRoamPrincipal,
 	type Presence,
 	SessionId,
@@ -26,7 +29,10 @@ import { lanePlugin } from "./plugin.ts";
 
 const Switches = lanePlugin.thingValue(LaneTools, "switches", switchesValue(LANE_SWITCHES));
 
-/** How long a load of this part leaves a command that ran before it to say so (`whileRunning`): until then none starts. */
+/**
+ * How long a load of this part leaves a command that ran before it to say so (`whileRunning`): until then none starts.
+ * Needed where `Marks` start anew: after an update from a version that did not keep them.
+ */
 const RECLAIM_MS = 5000;
 
 /** A worker chooses its seat's id, so only its session's id makes it one seat. */
@@ -45,9 +51,14 @@ const Line = lanePlugin.local("line", {
 	},
 });
 
-type Mark = { readonly startedAt?: EpochMs; readonly stopped?: true };
-/** By `keyOf`. */
-type Marks = Readonly<Record<string, Mark>>;
+const Mark = obj({ startedAt: opt(EpochMs), stopped: opt(bool()) });
+/** By `keyOf`. In memory, which a reload of this part leaves as it is. */
+const Marks = lanePlugin.document("marks", {
+	version: 1,
+	schema: obj({ marks: map(Mark) }),
+	initial: () => ({ marks: {} }),
+});
+type Marks = Readonly<Record<string, Static<typeof Mark>>>;
 
 /** Each machine's line: the command that runs, then the others as they came; no one's turn while `reclaiming`. */
 export function lineOf(
@@ -98,37 +109,49 @@ export default defineFacet((host) => {
 	serveToolSwitches(host, LaneTools, LANE_SWITCHES, Switches);
 
 	host.serve(Line, (_params, self) => {
-		const marks = self.writable<Marks>({});
+		const marks = self.document(Marks);
 		const reclaiming = self.writable(true);
 		self.onLive(async (ctx) => {
 			await sleep(RECLAIM_MS, ctx);
 			reclaiming.set(false);
 		});
-		const seats = self.derive([host.references(Seat), marks, reclaiming], ([references, now, waits]) =>
-			lineOf(references, now, waits),
+		const references = host.references(Seat);
+		const seats = self.derive([references, marks, reclaiming], ([held, { marks: now }, waits]) =>
+			lineOf(held, now, waits),
 		);
-		const rowOf = (key: SeatKey) => seats.value.find((row) => keyOf(row) === keyOf(key));
-		const mark = (seat: SeatKey, change: Mark) => {
-			const held = new Set(seats.value.map(keyOf));
-			const kept = Object.entries(marks.value).filter(([each]) => held.has(each));
-			const key = keyOf(seat);
-			marks.set({ ...Object.fromEntries(kept), [key]: { ...marks.value[key], ...change } });
-		};
+		/** Changes the marks after `act` saw the line they give, one change at a time. */
+		const change = <A>(
+			act: (rows: SeatRow[], mark: (seat: SeatKey, change: Marks[string]) => void) => A,
+			ctx: Context,
+		) =>
+			self.tx(async (tx) => {
+				const draft = await tx.draft(marks);
+				const rows = lineOf(references.value, draft.marks, reclaiming.value);
+				return act(rows, (seat, change) => {
+					const held = new Set(rows.map(keyOf));
+					for (const each of Object.keys(draft.marks)) if (!held.has(each)) delete draft.marks[each];
+					const key = keyOf(seat);
+					draft.marks[key] = { ...draft.marks[key], ...change };
+				});
+			}, ctx);
+		const rowOf = (rows: readonly SeatRow[], key: SeatKey) => rows.find((row) => keyOf(row) === keyOf(key));
 		return {
 			seats,
-			start: async (seat) => {
-				const row = rowOf(seat);
-				if (row === undefined || row.stopped) return false;
-				if (row.startedAt !== undefined) return true;
-				if (seats.value.some(({ machine, startedAt }) => machine === row.machine && startedAt !== undefined))
-					return false;
-				mark(seat, { startedAt: epochNow() });
-				return true;
-			},
-			stop: async (seat) => {
-				if (rowOf(seat) !== undefined) mark(seat, { stopped: true });
-				return null;
-			},
+			start: (seat, ctx) =>
+				change((rows, mark) => {
+					const row = rowOf(rows, seat);
+					if (row === undefined || row.stopped) return false;
+					if (row.startedAt !== undefined) return true;
+					if (rows.some(({ machine, startedAt }) => machine === row.machine && startedAt !== undefined))
+						return false;
+					mark(seat, { startedAt: epochNow() });
+					return true;
+				}, ctx),
+			stop: (seat, ctx) =>
+				change((rows, mark) => {
+					if (rowOf(rows, seat) !== undefined) mark(seat, { stopped: true });
+					return null;
+				}, ctx),
 		};
 	});
 

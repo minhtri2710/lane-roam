@@ -5,6 +5,9 @@
 - Fixed: a session could stop another session's command, or start beside it, by choosing the same id for its place.
 - Fixed: after an update of the plugin a waiting command could start beside the one that ran. None starts now for five
   seconds, and a command whose turn went to another is ended instead of running on beside it.
+- Fixed: a command that said nothing for more than about seven seconds after an update of the plugin could be overlapped by
+  the next. The server now remembers across an update who runs. The first update to this version still relies on the five
+  seconds above, so make it while the lane is empty.
 - Fixed: after a short loss of the link to Pi, Stop no longer reached a running command.
 - Fixed: `npm run link` made links that lead nowhere when Pi Roam is not installed; it says so now.
 

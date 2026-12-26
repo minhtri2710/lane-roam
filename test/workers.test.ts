@@ -2,7 +2,6 @@
 // Pi free it, and no command of a lost worker goes on.
 import assert from "node:assert/strict";
 import {
-	appendFileSync,
 	cpSync,
 	existsSync,
 	mkdtempSync,
@@ -11,6 +10,7 @@ import {
 	realpathSync,
 	rmSync,
 	symlinkSync,
+	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -188,15 +188,19 @@ it("frees the lane when the agent is stopped", async () => {
 	while (await alive("stopped")) await sleep(50, context);
 });
 
-it("keeps the place of a running command when the plugin is applied anew", async () => {
+it("keeps the place of a running command when an update lost the marks", async () => {
 	const runner = await sessionRunning("Runner", staying("runner"));
 	const [held] = await lane("it runs", runs(runner));
 	assert.equal(await alive("runner"), true);
 	const next = await sessionRunning("Next", staying("next"));
 	await lane("the next waits", (seats) => seats.length === 2);
-	appendFileSync(join(plugin, "server.ts"), "\nexport const applied = 1;\n");
+	// As an update from a version that kept no marks does.
+	const file = join(plugin, "server.ts");
+	const code = readFileSync(file, "utf8");
+	assert.match(code, /document\("marks"/);
+	writeFileSync(file, code.replace('document("marks"', 'document("marks-anew"'));
 	await t.apply(context);
-	// The reload lost who runs: the worker says it again.
+	// Who runs is lost: the worker says it again.
 	const seats = await lane("it runs again", (now) => {
 		const [first] = now;
 		return first?.startedAt !== undefined && first.startedAt !== held!.startedAt;

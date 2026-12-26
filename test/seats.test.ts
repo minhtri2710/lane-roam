@@ -1,7 +1,17 @@
 // The line on a server, its seats held by stand-ins of the sessions' workers: whose seat is whose, and who may start
 // while the server's part is loaded anew.
 import assert from "node:assert/strict";
-import { appendFileSync, cpSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import {
+	appendFileSync,
+	cpSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
@@ -68,6 +78,14 @@ const asWorker = async <A>(session: SessionId, act: (ctx: Call) => Promise<A>): 
 const hold = (session: SessionId, seat: string, ctx: Call) =>
 	ctx.get(Seat, { session, machine: "machine" as MachineId, seat, command: seat });
 
+/** Loads the server's part anew without the marks it kept, as an update from a version that kept none does. */
+function forgetMarks() {
+	const file = join(plugin, "server.ts");
+	const code = readFileSync(file, "utf8");
+	assert.match(code, /document\("marks"/);
+	writeFileSync(file, code.replace('document("marks"', 'document("marks-anew"'));
+}
+
 it("keeps the seats of two sessions apart that chose the same id", async () => {
 	const [one, two] = [await madeSession("One"), await madeSession("Two")];
 	await asWorker(one, (first) =>
@@ -86,7 +104,33 @@ it("keeps the seats of two sessions apart that chose the same id", async () => {
 	);
 });
 
-it("lets no one start after a reload before the one that runs could say so", async () => {
+it("lets no one start beside the one that runs, however long that one says nothing after a reload", async () => {
+	const [one, two] = [await madeSession("Silent"), await madeSession("Next")];
+	await asWorker(one, (first) =>
+		asWorker(two, async (second) => {
+			const held = await hold(one, "silent", first);
+			assert.equal(await held.start({}, first), true);
+			const next = await hold(two, "next", second);
+			// A link that was lost for a moment: the seat comes back behind the other.
+			held.release();
+			const back = await hold(one, "silent", first);
+			await until(back.turn, ({ started }) => started, within("its mark", first));
+			let taken = false;
+			const taking = turnOf(next, async () => {}, second).then(() => {
+				taken = true;
+			});
+			appendFileSync(join(plugin, "server.ts"), "\nexport const silent = 1;\n");
+			await t.apply(context);
+			await sleep(12_000, context);
+			assert.equal(taken, false);
+			back.release();
+			await taking;
+		}),
+	);
+	assert.deepEqual(t.errors, []);
+});
+
+it("lets no one start after an update that lost the marks before the one that runs could say so", async () => {
 	const [one, two] = [await madeSession("Runs"), await madeSession("Waits")];
 	await asWorker(one, (first) =>
 		asWorker(two, async (second) => {
@@ -105,7 +149,7 @@ it("lets no one start after a reload before the one that runs could say so", asy
 				},
 				() => {},
 			);
-			appendFileSync(join(plugin, "server.ts"), "\nexport const applied = 1;\n");
+			forgetMarks();
 			const applied = t.apply(context);
 			await until(back.turn, ({ started }) => !started, within("the reload", first));
 			await sleep(3000, context);
