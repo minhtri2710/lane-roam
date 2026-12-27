@@ -1,6 +1,7 @@
-import { IconButton, SideNavigation, Tooltip } from "@earendil-works/elanor-react";
+import { Collapsible, IconButton, SideNavigation, Tooltip } from "@earendil-works/elanor-react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
+	ChevronRightIcon,
 	CloseIcon,
 	ErrorLine,
 	useAction,
@@ -12,12 +13,14 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useMachines } from "@earendil-works/pi-roam/v1/web/environments";
 import { useEffect, useId, useState } from "react";
-import { Lane, SeatCommand, type SeatRow } from "./contract.ts";
+import { Lane, SeatAgent, SeatCommand, type SeatRow } from "./contract.ts";
 import styles from "./lane.module.css";
 import { messages } from "./messages.ts";
+import { shownCommand } from "./src/shown.ts";
 
 const SEATS = ["seats"] as const;
 const COMMAND = ["command"] as const;
+const AGENT = ["agent"] as const;
 
 /** The lines of the machines, in the coding app's rail; nothing while no heavy command runs or waits. */
 export function LaneSection({ root }: { readonly root: WorkspaceId }) {
@@ -42,17 +45,30 @@ function MachineLine({
 	const label = useId();
 	const machines = useMachines(root);
 	const name = machines.kind === "ready" ? machines.rows.find((row) => row.machine === machine)?.name : undefined;
+	const waiting = seats.filter(({ ahead }) => ahead > 0);
+	const list = (rows: readonly SeatRow[]) => (
+		<SideNavigation.List className={styles.list}>
+			{rows.map((row) => (
+				<Seat key={`${row.session}/${row.seat}`} row={row} />
+			))}
+		</SideNavigation.List>
+	);
 	return (
 		<SideNavigation.Root aria-labelledby={label} data-lane={machine}>
 			<SideNavigation.Group aria-labelledby={label} role="group">
 				<SideNavigation.GroupLabel className={styles.label} id={label}>
 					{name === undefined ? t("lane") : t("laneOn", name)}
 				</SideNavigation.GroupLabel>
-				<SideNavigation.List className={styles.list}>
-					{seats.map((row) => (
-						<Seat key={`${row.session}/${row.seat}`} row={row} />
-					))}
-				</SideNavigation.List>
+				{list(seats.filter(({ ahead }) => ahead === 0))}
+				{waiting.length === 0 ? null : (
+					<Collapsible.Root>
+						<Collapsible.Trigger className={styles.fold}>
+							{t("waiting", waiting.length)}
+							<ChevronRightIcon aria-hidden="true" className={styles.chevron} />
+						</Collapsible.Trigger>
+						<Collapsible.Panel>{list(waiting)}</Collapsible.Panel>
+					</Collapsible.Root>
+				)}
 			</SideNavigation.Group>
 		</SideNavigation.Root>
 	);
@@ -66,6 +82,9 @@ function Seat({ row }: { readonly row: SeatRow }) {
 	const located = useLocate(target);
 	const hold = useHeld(SeatCommand, { session: row.session, seat: row.seat }, COMMAND);
 	const command = hold.kind === "ready" ? hold.held.data.command : undefined;
+	const shown = shownCommand(command ?? "");
+	const named = useHeld(SeatAgent, { session: row.session, seat: row.seat }, AGENT);
+	const agent = named.kind === "ready" ? named.held.data.agent : "";
 	const stop = hold.kind === "ready" ? hold.held.can.stop : undefined;
 	const action = useAction(hold.kind === "ready" ? hold.held : undefined);
 	const minutes = useMinutes(row.startedAt);
@@ -79,16 +98,23 @@ function Seat({ row }: { readonly row: SeatRow }) {
 	return (
 		<SideNavigation.Item className={styles.seat} data-lane-seat={row.seat}>
 			<div className={styles.words}>
-				{located.kind === "ready" && located.placement === "workspace" ? (
-					<a className={styles.session} href={links.href(target)}>
-						{names.place(located.row.kind, located.row.name)}
-					</a>
-				) : (
-					<span className={styles.session}>{t("otherSession")}</span>
-				)}
+				<div className={styles.who}>
+					{located.kind === "ready" && located.placement === "workspace" ? (
+						<a className={styles.session} href={links.href(target)}>
+							{names.place(located.row.kind, located.row.name)}
+						</a>
+					) : (
+						<span className={styles.session}>{t("otherSession")}</span>
+					)}
+					{agent === "" ? null : (
+						<span className={styles.agent} title={agent}>
+							{agent}
+						</span>
+					)}
+				</div>
 				{command === undefined ? null : (
 					<code className={styles.command} title={command}>
-						{command}
+						{shown}
 					</code>
 				)}
 				<span className={styles.state} data-lane-state="">
@@ -101,7 +127,7 @@ function Seat({ row }: { readonly row: SeatRow }) {
 					<Tooltip.Trigger
 						render={
 							<IconButton
-								aria-label={t("stop", command ?? "")}
+								aria-label={t("stop", agent === "" ? shown : `${agent}: ${shown}`)}
 								data-lane-stop=""
 								disabled={action.pending}
 								focusableWhenDisabled

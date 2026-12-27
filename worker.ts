@@ -3,6 +3,7 @@ import { defineExtension, section, WorkerRuntime } from "@earendil-works/pi-roam
 import {
 	HarnessPlugins,
 	SessionHarness,
+	SessionSettings,
 	switchedTools,
 	switchesTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
@@ -19,10 +20,15 @@ export default defineFacet((host) => {
 	contribute(host, lanePlugin.id("agents"), (self) => {
 		const harness = self.registry(SessionHarness);
 		const runtime = self.registry(WorkerRuntime);
+		const settings = self.registry(SessionSettings);
 		switchedTools(self, LaneTools, [
 			runTool(
 				() => runtime.value.session,
 				() => harness.value,
+				(conversation) => {
+					const now = settings.value;
+					return now?.known ? now.conversations.get(conversation)?.name : undefined;
+				},
 			),
 		]);
 		switchesTools(self, LaneTools, {

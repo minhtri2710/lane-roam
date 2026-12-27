@@ -5,11 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, type FolderPath, sleep, until } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type FolderPath, sleep, until, withTicks } from "@earendil-works/pi-roam/v1";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import {
 	builtInPlugin,
+	owner,
 	TEST_MODEL_PROVIDER,
 	type TestHarness,
 	type TestServer,
@@ -18,7 +19,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxToolCall, type Message } from "@earendil-works/pi-roam/v1/worker";
-import { RUN_TOOL } from "../contract.ts";
+import { Lane, RUN_TOOL, SeatAgent } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const RUN = `tools.${RUN_TOOL}`;
@@ -123,6 +124,27 @@ await ${RUN}({ command: "${noted("main2")}" });`,
 	const lines = log();
 	for (let i = 0; i < lines.length; i += 2) assert.equal(lines[i]!.slice(1), lines[i + 1]!.slice(1), lines.join(" "));
 	assert.deepEqual(server.errors, []);
+});
+
+it("tells people which subagent a run is", async () => {
+	const person = await server.client(await owner(server, context), context);
+	scripts.sub.push(`await ${RUN}({ command: "sleep 3" });`);
+	const main = script(
+		`await tools.pi__subagents__tools__spawn({ name: "ann", task: "You are the subagent." });
+await ${RUN}({ command: "sleep 3" });`,
+	);
+	await person.root(async (ctx) => {
+		const { seats } = await ctx.get(Lane, {});
+		const both = await until(seats, (rows) => rows.length === 2, within("both in line", ctx));
+		const said = both.map(async ({ session, seat }) => {
+			const { agent } = withTicks(await ctx.get(SeatAgent, { session, seat }), "read")!;
+			return agent;
+		});
+		const agents = await Promise.all(said);
+		await until(agents[0]!, (name) => name === "ann" || agents[1]!.value === "ann", within("its name", ctx));
+		assert.deepEqual(agents.map(({ value }) => value).sort(), ["", "ann"]);
+	}, context);
+	await main;
 });
 
 it("tells agents when to use it", () => {

@@ -7,15 +7,23 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { caseServer } from "@earendil-works/pi-roam/v1/testing";
-import { Seat } from "../contract.ts";
+import { Named, Seat } from "../contract.ts";
 
 const held: Reference<typeof Seat>[] = [];
+const names: Reference<typeof Named>[] = [];
 
-/** Puts `command` in the line of `machine`, behind those there. */
-export async function wait(session: SessionId, machine: MachineId, seat: string, command: string): Promise<void> {
+/** Puts `command` in the line of `machine`, behind those there; `agent`: the subagent that runs it. */
+export async function wait(
+	session: SessionId,
+	machine: MachineId,
+	seat: string,
+	command: string,
+	agent?: string,
+): Promise<void> {
 	const worker = { kind: "worker", session } as unknown as PiRoamPrincipal;
 	const client = await caseServer().client(worker, context);
 	held.push(await client.get(Seat, { session, machine, seat, command }, context));
+	if (agent !== undefined) names.push(await client.get(Named, { session, seat, agent }, context));
 }
 
 /** Starts the first command of the line; whether it may. */
@@ -25,5 +33,5 @@ export async function start(): Promise<boolean> {
 
 /** Ends every command: their workers let go of the seats. */
 export async function leave(): Promise<void> {
-	for (const seat of held.splice(0)) seat.release();
+	for (const seat of [...held.splice(0), ...names.splice(0)]) seat.release();
 }

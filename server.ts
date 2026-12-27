@@ -24,7 +24,7 @@ import {
 import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
 import { callerKey, SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
-import { LANE_SWITCHES, Lane, LaneTools, Seat, SeatCommand, SeatId, SeatRow } from "./contract.ts";
+import { LANE_SWITCHES, Lane, LaneTools, Named, Seat, SeatAgent, SeatCommand, SeatId, SeatRow } from "./contract.ts";
 import { lanePlugin } from "./plugin.ts";
 
 const Switches = lanePlugin.thingValue(LaneTools, "switches", switchesValue(LANE_SWITCHES));
@@ -86,7 +86,7 @@ export function lineOf(
 
 const ADMITTED: Admission<Record<string, never>> = allow({});
 
-const ownWorker: Admit<typeof Seat, PiRoamPrincipal> = ({ session }, principal) =>
+const ownWorker: Admit<typeof Seat | typeof Named, PiRoamPrincipal> = ({ session }, principal) =>
 	constant(
 		principal.kind === "worker" && principal.session === session
 			? ADMITTED
@@ -102,6 +102,16 @@ const bySession: Admit<typeof SeatCommand, PiRoamPrincipal> = ({ session }, prin
 		given === null
 			? deny("lane: no access to this session")
 			: allow({ granted: COMMAND_TICKS.filter((tick) => given.ticks.includes(tick)) }),
+	);
+};
+
+const byReader: Admit<typeof SeatAgent, PiRoamPrincipal> = ({ session }, principal, self) => {
+	if (principal.kind !== "person") return constant(deny("lane: people only"));
+	const { answer } = self.get(SessionAccess, { session, callerKey: callerKey(principal) });
+	return self.derive([answer], ([given]) =>
+		given === null
+			? deny("lane: no access to this session")
+			: allow({ granted: given.ticks.includes("read") ? (["read"] as const) : [] }),
 	);
 };
 
@@ -178,6 +188,21 @@ export default defineFacet((host) => {
 	host.serve(Lane, (_params, _principal, _admitted, self) => ({ seats: self.get(Line, {}).seats }), {
 		admit: (_params, principal) => constant(principal.kind === "person" ? ADMITTED : deny("lane: people only")),
 	});
+
+	host.serve(Named, () => ({}), { admit: ownWorker });
+
+	host.serve(
+		SeatAgent,
+		({ session, seat }, _principal, _admitted, self) => ({
+			agent: () =>
+				self.derive(
+					[host.references(Named)],
+					([now]) =>
+						now.find(({ params }) => params.seat === seat && params.session === session)?.params.agent ?? "",
+				),
+		}),
+		{ admit: byReader },
+	);
 
 	host.serve(
 		SeatCommand,

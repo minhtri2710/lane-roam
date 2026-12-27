@@ -25,7 +25,14 @@
 	min-inline-size: 0;
 }
 
+.who {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
 .session,
+.agent,
 .command {
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -42,6 +49,13 @@ a.session:hover {
 	text-decoration: underline;
 }
 
+.agent {
+	flex: none;
+	max-inline-size: 60%;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
 .command {
 	color: var(--semantic-color-text-secondary);
 	font-size: 0.75rem;
@@ -50,4 +64,55 @@ a.session:hover {
 .state {
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
+}
+
+.fold {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	inline-size: 100%;
+	min-block-size: var(--semantic-dimension-size-medium);
+	margin: 0;
+	padding-inline: var(--rail-row-start) var(--rail-row-end);
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	cursor: pointer;
+}
+
+.fold:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.fold:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+	outline-offset: 0;
+}
+
+.chevron {
+	inline-size: var(--semantic-dimension-size-icon-small);
+	block-size: var(--semantic-dimension-size-icon-small);
+	transition: transform var(--semantic-transition-movement-disclosure);
+}
+
+.fold[data-panel-open] > .chevron {
+	transform: rotate(90deg);
+}
+
+/* A finger's targets. */
+@media (pointer: coarse) {
+	.fold {
+		min-block-size: 44px;
+	}
+
+	a.session {
+		padding-block: 10px;
+	}
+
+	.seat > button {
+		inline-size: 44px;
+		block-size: 44px;
+	}
 }

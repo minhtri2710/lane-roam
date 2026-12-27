@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Added: the line names the subagent that runs a command.
+- Changed: those waiting are folded under "5 waiting", and a leading `cd … &&`, `caffeinate -i` and `timeout N` are left
+  out of the command shown. What runs is unchanged.
+- Changed: on touch screens the line's buttons and links are at least 44 px high.
 - Fixed: a session could stop another session's command, or start beside it, by choosing the same id for its place.
 - Fixed: after an update of the plugin a waiting command could start beside the one that ran. None starts now for five
   seconds, and a command whose turn went to another is ended instead of running on beside it.

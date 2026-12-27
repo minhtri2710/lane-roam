@@ -13,6 +13,7 @@ export const messages = lanePlugin.messages({
 		runningFor: (minutes: number) => (minutes < 1 ? "Running, under 1 min" : `Running, ${minutes} min`),
 		starting: "Starting",
 		inLine: (place: number) => `#${place} in line`,
+		waiting: (count: number) => `${count} waiting`,
 		stopping: "Stopping",
 		stopShort: "Stop",
 		stop: (command: string) => `Stop ${command}`,

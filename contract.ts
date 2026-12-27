@@ -62,6 +62,28 @@ export const Lane = lanePlugin.remote("lane", {
 	state: { seats: arr(SeatRow) },
 });
 
+/**
+ * The subagent a seat is for, held beside it by the same worker. Not a part of `Seat`: a change of that contract would
+ * take the place of a command that runs while the plugin is updated.
+ */
+export const Named = lanePlugin.remote("named", {
+	version: 1,
+	params: { session: SessionId, seat: SeatId, agent: str({ max: 200 }) },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {},
+});
+
+/** The name in `Named`, for those who may read the session; empty for the session's own agent. */
+export const SeatAgent = lanePlugin.remote("seat-agent", {
+	version: 1,
+	params: { session: SessionId, seat: SeatId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { agent: str() },
+	ticks: { read: { gives: ["agent"] } },
+});
+
 /** What a seat runs, for those who may read its session; those who may stop the session may stop it. */
 export const SeatCommand = lanePlugin.remote("seat-command", {
 	version: 1,

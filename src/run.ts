@@ -17,10 +17,10 @@ import {
 	uuidv7,
 	withCancel,
 } from "@earendil-works/pi-roam/v1";
-import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { type ConversationKey, conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { chord } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool, type OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
-import { COMMAND_SHOWN, RUN_TOOL, Seat } from "../contract.ts";
+import { COMMAND_SHOWN, Named, RUN_TOOL, Seat } from "../contract.ts";
 import { watched } from "./watched.ts";
 
 const TIMEOUT_S = 3600;
@@ -30,8 +30,15 @@ const SETTLE_MS = 2000;
 /** What the agent's bash answers scripts with. */
 const Ran = obj({ output: str(), truncated: bool(), fullOutputPath: opt(str()), exitCode: int() }, { open: true });
 
-/** `harness`: the session's open harness, which knows where a conversation works. */
-export function runTool(session: () => SessionId, harness: () => OpenHarness | undefined) {
+/**
+ * `harness`: the session's open harness, which knows where a conversation works. `agentOf`: the name of the subagent a
+ * conversation is, if it is one.
+ */
+export function runTool(
+	session: () => SessionId,
+	harness: () => OpenHarness | undefined,
+	agentOf: (conversation: ConversationKey) => string | undefined,
+) {
 	return defineTool({
 		name: RUN_TOOL,
 		description:
@@ -54,10 +61,13 @@ export function runTool(session: () => SessionId, harness: () => OpenHarness | u
 			if (location === undefined) throw invalid("args", "You have no machine to run commands on.");
 			// The seat is held for this scope: it goes with the call, however it ends, and with this worker.
 			return chord(async (ctx) => {
+				const mine = { session: session(), seat: uuidv7() };
+				const agent = agentOf(conversationKey(api.conversationId));
+				// Only shown to people: the command neither waits for it nor fails with it.
+				if (agent !== undefined) void ctx.get(Named, { ...mine, agent }).catch(() => {});
 				const seat = await seatOf(ctx, {
-					session: session(),
+					...mine,
 					machine: location.machine,
-					seat: uuidv7(),
 					command: command.slice(0, COMMAND_SHOWN),
 				});
 				await turnOf(seat, (ahead) => api.details({ ahead }, context), ctx);

@@ -10,8 +10,10 @@ use it: for whole test suites, browser tests and full builds. It waits for its t
 own `bash`, and answers what `bash` answers. Subagents and all sessions on a machine share its line, first come, first
 served.
 
-While a heavy command runs or waits, the coding app's rail shows the line of each machine: the session, the command and
-its place. X stops a command that runs or takes one out of the line; the agent is told that a person did it. You need
+While a heavy command runs or waits, the coding app's rail shows the line of each machine: the session, the subagent if
+one runs it, the command and its place. Those waiting are folded under "5 waiting". A leading `cd … &&`, `caffeinate -i`
+and `timeout N` are left out of the command shown; point at it to read the start of the whole command, up to 500
+characters. X stops a command that runs or takes one out of the line; the agent is told that a person did it. You need
 Stop on that session. You see the command only if you may read the session; other sessions show without a name.
 
 A place's Settings, under Agent tools, switches the tool off there.
