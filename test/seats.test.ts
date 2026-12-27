@@ -104,6 +104,25 @@ it("keeps the seats of two sessions apart that chose the same id", async () => {
 	);
 });
 
+it("lets no one start beside a stopped command that still holds its seat", async () => {
+	const [one, two] = [await madeSession("Stopped"), await madeSession("After")];
+	await asWorker(one, (first) =>
+		asWorker(two, async (second) => {
+			const held = await hold(one, "stopped", first);
+			assert.equal(await held.start({}, first), true);
+			const next = await hold(two, "after", second);
+			await (await t.client(owner, context)).root(async (ctx) => {
+				await withTicks(await ctx.get(SeatCommand, { session: one, seat: "stopped" }), "stop")!.end({}, ctx);
+			}, context);
+			await until(held.turn, ({ stopped }) => stopped, within("the stop", first));
+			assert.equal(await next.start({}, second), false);
+			held.release();
+			await until(next.turn, ({ ahead }) => ahead === 0, within("its turn", second));
+			assert.equal(await next.start({}, second), true);
+		}),
+	);
+});
+
 it("lets no one start beside the one that runs, however long that one says nothing after a reload", async () => {
 	const [one, two] = [await madeSession("Silent"), await madeSession("Next")];
 	await asWorker(one, (first) =>
