@@ -123,6 +123,36 @@ it("lets no one start beside a stopped command that still holds its seat", async
 	);
 });
 
+it("lets no command start that a person stopped while it waited", async () => {
+	const one = await madeSession("Never");
+	await asWorker(one, async (ctx) => {
+		const held = await hold(one, "never", ctx);
+		await (await t.client(owner, context)).root(async (person) => {
+			await withTicks(await person.get(SeatCommand, { session: one, seat: "never" }), "stop")!.end({}, person);
+		}, context);
+		await until(held.turn, ({ stopped }) => stopped, within("the stop", ctx));
+		assert.equal(await held.start({}, ctx), false);
+	});
+});
+
+it("forgets that a command ran once it is gone and another started", async () => {
+	const [one, two] = [await madeSession("Gone"), await madeSession("Later")];
+	await asWorker(one, (first) =>
+		asWorker(two, async (second) => {
+			const held = await hold(one, "gone", first);
+			assert.equal(await held.start({}, first), true);
+			const next = await hold(two, "later", second);
+			held.release();
+			await until(next.turn, ({ ahead }) => ahead === 0, within("its turn", second));
+			assert.equal(await next.start({}, second), true);
+			const back = await hold(one, "gone", first);
+			await until(back.turn, ({ ahead }) => ahead === 1, within("its place behind", first));
+			assert.equal(back.turn.value.started, false);
+			assert.equal(await back.start({}, first), false);
+		}),
+	);
+});
+
 it("lets no one start beside the one that runs, however long that one says nothing after a reload", async () => {
 	const [one, two] = [await madeSession("Silent"), await madeSession("Next")];
 	await asWorker(one, (first) =>
