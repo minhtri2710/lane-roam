@@ -31,6 +31,8 @@ about a second once its worker is gone, and each command starts two seconds afte
 - The agents are told to use the lane; nothing stops one from running a test suite with plain `bash`. Commands people
   start themselves are not in the line either.
 - A plugin that judges `bash` commands sees one more line before the command: the watcher's.
+- A command that waits for a person's yes, because such a plugin asks, keeps the lane until it is answered or stopped,
+  and its `timeout` counts only from the yes.
 - The watcher needs a machine where Pi Roam starts `bash` itself, on macOS or Linux. In a sandbox or on a remote machine
   a command whose worker was killed may go on for a while after the lane is free.
 - A worker that is frozen, not dead, is taken as gone after about 30 seconds: the next command then starts while the
