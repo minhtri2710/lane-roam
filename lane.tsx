@@ -51,7 +51,9 @@ function usePresses(machines: string): Takes {
 		for (const stop of document.querySelectorAll<HTMLElement>("[data-lane-stop]")) {
 			// Within what scrolls: scrolling is the person's own move.
 			const around = stop.closest("[data-lane]")!.parentElement!;
-			const top = stop.getBoundingClientRect().top - around.getBoundingClientRect().top + around.scrollTop;
+			// The row, not its X: a finger makes the X larger for a moment, which is no move.
+			const row = stop.closest("[data-lane-seat]")!;
+			const top = row.getBoundingClientRect().top - around.getBoundingClientRect().top + around.scrollTop;
 			tops.set(stop.dataset.laneStop!, Math.round(top));
 		}
 		guard.placed(tops, performance.now());
