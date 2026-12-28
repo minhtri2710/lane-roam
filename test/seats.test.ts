@@ -18,6 +18,7 @@ import { after, before, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
 	type Ctx,
+	constant,
 	BACKGROUND_CONTEXT as context,
 	type PiRoamPrincipal,
 	type SessionId,
@@ -38,6 +39,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { Seat, SeatCommand } from "../contract.ts";
+import { byReader } from "../server.ts";
 import { turnOf } from "../src/run.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -85,6 +87,23 @@ function forgetMarks() {
 	assert.match(code, /document\("marks"/);
 	writeFileSync(file, code.replace('document("marks"', 'document("marks-anew"'));
 }
+
+it("gives the subagent's name only to a person who may read the session", () => {
+	const admitted = (principal: object, answer: { agentThing: string; ticks: string[] } | null) => {
+		const self = {
+			get: () => ({ answer: constant(answer) }),
+			derive: ([given]: [{ value: unknown }], from: (values: unknown[]) => unknown) =>
+				constant(from([given.value]) as never),
+		};
+		const admission = byReader({ session: "s", seat: "a" } as never, principal as never, self as never);
+		return JSON.stringify((admission as { value: unknown }).value);
+	};
+	const someone = { kind: "person", person: "p" };
+	assert.match(admitted(someone, { agentThing: "t", ticks: ["read"] }), /"granted":\["read"\]/);
+	assert.match(admitted(someone, { agentThing: "t", ticks: ["stop", "send"] }), /"granted":\[\]/);
+	assert.match(admitted(someone, null), /no access/);
+	assert.match(admitted({ kind: "worker", session: "s" }, { agentThing: "t", ticks: ["read"] }), /people only/);
+});
 
 it("keeps the seats of two sessions apart that chose the same id", async () => {
 	const [one, two] = [await madeSession("One"), await madeSession("Two")];

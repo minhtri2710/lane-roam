@@ -105,7 +105,7 @@ const bySession: Admit<typeof SeatCommand, PiRoamPrincipal> = ({ session }, prin
 	);
 };
 
-const byReader: Admit<typeof SeatAgent, PiRoamPrincipal> = ({ session }, principal, self) => {
+export const byReader: Admit<typeof SeatAgent, PiRoamPrincipal> = ({ session }, principal, self) => {
 	if (principal.kind !== "person") return constant(deny("lane: people only"));
 	const { answer } = self.get(SessionAccess, { session, callerKey: callerKey(principal) });
 	return self.derive([answer], ([given]) =>

@@ -4,6 +4,7 @@ import {
 	type PiRoamPrincipal,
 	type Reference,
 	type SessionId,
+	until,
 } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { caseServer } from "@earendil-works/pi-roam/v1/testing";
@@ -29,6 +30,23 @@ export async function wait(
 /** Starts the first command of the line; whether it may. */
 export async function start(): Promise<boolean> {
 	return held[0]!.start({}, context);
+}
+
+/** Has every command go as a real one does once a person stops it. */
+export async function obey(): Promise<void> {
+	for (const seat of held)
+		void until(seat.turn, ({ stopped }) => stopped, context).then(
+			() => {
+				if (held.includes(seat)) held.splice(held.indexOf(seat), 1);
+				seat.release();
+			},
+			() => {},
+		);
+}
+
+/** Ends the first command of the line by itself. */
+export async function first(): Promise<void> {
+	held.shift()?.release();
 }
 
 /** Ends every command: their workers let go of the seats. */

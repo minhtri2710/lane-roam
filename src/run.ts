@@ -20,7 +20,8 @@ import {
 import { type ConversationKey, conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { chord } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool, type OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
-import { COMMAND_SHOWN, Named, RUN_TOOL, Seat } from "../contract.ts";
+import { Named, RUN_TOOL, Seat } from "../contract.ts";
+import { keptCommand } from "./shown.ts";
 import { watched } from "./watched.ts";
 
 const TIMEOUT_S = 3600;
@@ -68,7 +69,7 @@ export function runTool(
 				const seat = await seatOf(ctx, {
 					...mine,
 					machine: location.machine,
-					command: command.slice(0, COMMAND_SHOWN),
+					command: keptCommand(command),
 				});
 				await turnOf(seat, (ahead) => api.details({ ahead }, context), ctx);
 				await api.details({ ahead: 0, running: true }, context);

@@ -57,8 +57,28 @@ a.session:hover {
 }
 
 .command {
+	padding: 0;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: none;
 	color: var(--semantic-color-text-secondary);
 	font-size: 0.75rem;
+	text-align: start;
+	cursor: pointer;
+}
+
+.command:hover {
+	color: var(--semantic-color-text-primary);
+}
+
+.command[aria-expanded="true"] {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.cut {
+	display: block;
+	font: var(--semantic-typography-ui-secondary);
 }
 
 .state {
@@ -86,7 +106,8 @@ a.session:hover {
 	background: var(--semantic-color-background-fill-ghost-neutral-hover);
 }
 
-.fold:focus-visible {
+.fold:focus-visible,
+.command:focus-visible {
 	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
 	outline-offset: 0;
 }
@@ -103,7 +124,8 @@ a.session:hover {
 
 /* A finger's targets. */
 @media (pointer: coarse) {
-	.fold {
+	.fold,
+	.command {
 		min-block-size: 44px;
 	}
 

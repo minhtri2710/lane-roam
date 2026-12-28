@@ -14,6 +14,7 @@ export const messages = lanePlugin.messages({
 		starting: "Starting",
 		inLine: (place: number) => `#${place} in line`,
 		waiting: (count: number) => `${count} waiting`,
+		cut: (characters: number) => `Cut here: only the first ${characters} characters are kept.`,
 		stopping: "Stopping",
 		stopShort: "Stop",
 		stop: (command: string) => `Stop ${command}`,

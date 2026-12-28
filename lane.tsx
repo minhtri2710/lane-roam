@@ -12,11 +12,12 @@ import {
 	useNames,
 } from "@earendil-works/pi-roam/v1/web";
 import { useMachines } from "@earendil-works/pi-roam/v1/web/environments";
-import { useEffect, useId, useState } from "react";
-import { Lane, SeatAgent, SeatCommand, type SeatRow } from "./contract.ts";
+import { useEffect, useId, useLayoutEffect, useState } from "react";
+import { COMMAND_SHOWN, Lane, SeatAgent, SeatCommand, type SeatRow } from "./contract.ts";
 import styles from "./lane.module.css";
 import { messages } from "./messages.ts";
-import { shownCommand } from "./src/shown.ts";
+import { presses } from "./src/presses.ts";
+import { isCut, shownCommand } from "./src/shown.ts";
 
 const SEATS = ["seats"] as const;
 const COMMAND = ["command"] as const;
@@ -27,19 +28,59 @@ export function LaneSection({ root }: { readonly root: WorkspaceId }) {
 	const hold = useHeld(Lane, {}, SEATS);
 	const seats = hold.kind === "ready" ? hold.held.data.seats : [];
 	const machines = [...new Set(seats.map(({ machine }) => machine))];
+	const takes = usePresses(machines.join());
 	return machines.map((machine) => (
-		<MachineLine key={machine} machine={machine} root={root} seats={seats.filter((row) => row.machine === machine)} />
+		<MachineLine
+			key={machine}
+			machine={machine}
+			root={root}
+			seats={seats.filter((row) => row.machine === machine)}
+			takes={takes}
+		/>
 	));
+}
+
+const keyOf = ({ session, seat }: SeatRow) => `${session}/${seat}`;
+type Takes = (row: SeatRow) => boolean;
+
+/** Whether a press on a row's X counts (`presses`), over the lines of all `machines`. */
+function usePresses(machines: string): Takes {
+	const [guard] = useState(presses);
+	const [measure] = useState(() => () => {
+		const tops = new Map<string, number>();
+		for (const stop of document.querySelectorAll<HTMLElement>("[data-lane-stop]")) {
+			// Within what scrolls: scrolling is the person's own move.
+			const around = stop.closest("[data-lane]")!.parentElement!;
+			const top = stop.getBoundingClientRect().top - around.getBoundingClientRect().top + around.scrollTop;
+			tops.set(stop.dataset.laneStop!, Math.round(top));
+		}
+		guard.placed(tops, performance.now());
+	});
+	// biome-ignore lint/correctness/useExhaustiveDependencies: other machines are other elements
+	useLayoutEffect(() => {
+		const observer = new ResizeObserver(measure);
+		for (const line of document.querySelectorAll("[data-lane]")) {
+			observer.observe(line);
+			observer.observe(line.parentElement!);
+		}
+		return () => observer.disconnect();
+	}, [machines, measure]);
+	return (row) => {
+		measure();
+		return guard.takes(keyOf(row), performance.now());
+	};
 }
 
 function MachineLine({
 	root,
 	machine,
 	seats,
+	takes,
 }: {
 	readonly root: WorkspaceId;
 	readonly machine: SeatRow["machine"];
 	readonly seats: readonly SeatRow[];
+	readonly takes: Takes;
 }) {
 	const { t } = useMessages(messages);
 	const label = useId();
@@ -49,7 +90,7 @@ function MachineLine({
 	const list = (rows: readonly SeatRow[]) => (
 		<SideNavigation.List className={styles.list}>
 			{rows.map((row) => (
-				<Seat key={`${row.session}/${row.seat}`} row={row} />
+				<Seat key={keyOf(row)} row={row} takes={takes} />
 			))}
 		</SideNavigation.List>
 	);
@@ -74,7 +115,7 @@ function MachineLine({
 	);
 }
 
-function Seat({ row }: { readonly row: SeatRow }) {
+function Seat({ row, takes }: { readonly row: SeatRow; readonly takes: Takes }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const names = useNames();
@@ -112,11 +153,7 @@ function Seat({ row }: { readonly row: SeatRow }) {
 						</span>
 					)}
 				</div>
-				{command === undefined ? null : (
-					<code className={styles.command} title={command}>
-						{shown}
-					</code>
-				)}
+				{command === undefined ? null : <Command kept={command} />}
 				<span className={styles.state} data-lane-state="">
 					{state}
 				</span>
@@ -128,11 +165,13 @@ function Seat({ row }: { readonly row: SeatRow }) {
 						render={
 							<IconButton
 								aria-label={t("stop", agent === "" ? shown : `${agent}: ${shown}`)}
-								data-lane-stop=""
+								data-lane-stop={keyOf(row)}
 								disabled={action.pending}
 								focusableWhenDisabled
 								hierarchy="tertiary"
-								onClick={() => void action.run((ctx) => stop.end({}, ctx))}
+								onClick={() => {
+									if (takes(row)) void action.run((ctx) => stop.end({}, ctx));
+								}}
 							/>
 						}
 					>
@@ -146,6 +185,21 @@ function Seat({ row }: { readonly row: SeatRow }) {
 				</Tooltip.Root>
 			)}
 		</SideNavigation.Item>
+	);
+}
+
+/** A command on one line without its start; at a press all of it that the seat keeps. */
+function Command({ kept }: { readonly kept: string }) {
+	const { t } = useMessages(messages);
+	const [open, setOpen] = useState(false);
+	const cut = isCut(kept);
+	const whole = cut && !kept.endsWith("…") ? `${kept}…` : kept;
+	const note = t("cut", COMMAND_SHOWN - 1);
+	return (
+		<button aria-expanded={open} className={styles.command} onClick={() => setOpen(!open)} type="button">
+			<code title={cut ? `${whole}\n${note}` : whole}>{open ? whole : shownCommand(whole)}</code>
+			{open && cut ? <span className={styles.cut}>{note}</span> : null}
+		</button>
 	);
 }
 
