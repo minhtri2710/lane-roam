@@ -30,7 +30,7 @@ it("leaves everything else as it is", () => {
 		"timeout\n5 npm test",
 		"caffeinate -i\nnpm test",
 		"caffeinate\n-i npm test",
-		'cd "${ ./deploy.sh; }" && npm test',
+		`cd "\${ ./deploy.sh; }" && npm test`,
 		"npm test && cd /a && npm run build",
 		"cd /a; npm test",
 		"cd /a || npm test",
