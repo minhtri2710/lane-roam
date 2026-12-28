@@ -58,12 +58,17 @@ function usePresses(machines: string): Takes {
 	});
 	// biome-ignore lint/correctness/useExhaustiveDependencies: other machines are other elements
 	useLayoutEffect(() => {
-		const observer = new ResizeObserver(measure);
+		const sizes = new ResizeObserver(measure);
+		const rows = new MutationObserver(measure);
 		for (const line of document.querySelectorAll("[data-lane]")) {
-			observer.observe(line);
-			observer.observe(line.parentElement!);
+			const around = line.parentElement!;
+			for (const element of [around, ...around.children]) sizes.observe(element);
+			rows.observe(around, { childList: true, subtree: true });
 		}
-		return () => observer.disconnect();
+		return () => {
+			sizes.disconnect();
+			rows.disconnect();
+		};
 	}, [machines, measure]);
 	return (row) => {
 		measure();

@@ -12,9 +12,11 @@ served.
 
 While a heavy command runs or waits, the coding app's rail shows the line of each machine: the session, the subagent if
 one runs it, the command and its place. Those waiting are folded under "5 waiting". A leading `cd … &&`, `caffeinate -i`
-and `timeout N` are left out of the command shown; point at it to read the start of the whole command, up to 500
-characters. X stops a command that runs or takes one out of the line; the agent is told that a person did it. You need
-Stop on that session. You see the command only if you may read the session; other sessions show without a name.
+and `timeout N` are left out of the command shown; press it, or point at it, to read the whole command. Of a command of
+500 characters or more only the first 499 are kept, and the line says that it is cut. X stops a command that runs or
+takes one out of the line; the agent is told that a person did it. After a press on X, or when the list moves, the other
+or moved X take no press for 0.8 seconds, at most one, so that a double press stops one command. You need Stop on that
+session. You see the command only if you may read the session; other sessions show without a name.
 
 A place's Settings, under Agent tools, switches the tool off there.
 

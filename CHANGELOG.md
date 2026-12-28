@@ -5,6 +5,9 @@
 - Added: the line names the subagent that runs a command.
 - Changed: those waiting are folded under "5 waiting", and a leading `cd … &&`, `caffeinate -i` and `timeout N` are left
   out of the command shown. What runs is unchanged.
+- Added: a press on a command, also by finger or key, shows the whole of it.
+- Fixed: a double press on X could stop the next command too.
+- Fixed: a command cut at 500 characters did not say so.
 - Changed: on touch screens the line's buttons and links are at least 44 px high.
 - Fixed: a session could stop another session's command, or start beside it, by choosing the same id for its place.
 - Fixed: after an update of the plugin a waiting command could start beside the one that ran. None starts now for five
