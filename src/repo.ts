@@ -14,19 +14,33 @@ const Said = obj({
 	/** The whole suite, once before a merge: heavy as well. */
 	full: opt(Command),
 	heavy: opt(arr(Command, { max: 50 })),
+	/** Commands whose pass counts again while nothing changed: for each the repository vouches for what no file shows. */
+	reuse: opt(arr(Command, { max: 20 })),
+	/** Ignored folders that those commands write and don't read. */
+	writes: opt(arr(Command, { max: 20 })),
 });
 
 /** `problem`: why the file is not used; it then says nothing. */
 export interface Repo {
 	readonly quick?: string;
 	readonly commands: readonly string[];
+	readonly reuse: readonly string[];
+	readonly writes: readonly string[];
 	readonly problem?: string;
 }
-const SILENT: Repo = { commands: [] };
+export const SILENT: Repo = { commands: [], reuse: [], writes: [] };
+
+/** Words of commands that are run for what they do, not for their answer. */
+const DOES =
+	/(^|[^a-z])(build|ci|gate|deploy|release|publish|migrat[a-z]*|push|install|add|seed|reset|start|serve|dev|fix|update|u)([^a-z]|$)/i;
+/** A folder below the root that may hold only output. */
+const isOutput = (path: string) =>
+	path.split("/").every((part) => !["", ".", "..", ".git"].includes(part) && !part.startsWith(".env")) &&
+	path !== "node_modules";
 
 /** What the text of a repository's file says. */
 export function repoOf(text: string): Repo {
-	const wrong = (why: string): Repo => ({ commands: [], problem: `${REPO_FILE} is not used: ${why}` });
+	const wrong = (why: string): Repo => ({ ...SILENT, problem: `${REPO_FILE} is not used: ${why}` });
 	let said: unknown;
 	try {
 		said = JSON.parse(text);
@@ -35,11 +49,15 @@ export function repoOf(text: string): Repo {
 	}
 	const not = checkValue(Said, said);
 	if (not !== undefined) return wrong(not);
-	const { quick, full, heavy = [] } = said as Static<typeof Said>;
+	const { quick, full, heavy = [], reuse = [], writes = [] } = said as Static<typeof Said>;
 	const commands = [...(full === undefined ? [] : [full]), ...heavy].map((each) => each.trim());
-	const none = commands.find((each) => !canBeHeavy(each));
+	const none = [...commands, ...reuse].find((each) => !canBeHeavy(each));
 	if (none !== undefined) return wrong(`"${none}" would match nothing: name one command, without cd, variables or &&`);
-	return { commands, ...(quick === undefined ? {} : { quick }) };
+	const does = reuse.find((each) => DOES.test(each));
+	if (does !== undefined) return wrong(`"reuse" can't name "${does}": it is run for what it does`);
+	const kept = writes.find((each) => !isOutput(each));
+	if (kept !== undefined) return wrong(`"writes" can't name "${kept}": only a folder of output below the root`);
+	return { commands, reuse, writes, ...(quick === undefined ? {} : { quick }) };
 }
 
 /**

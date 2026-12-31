@@ -4,7 +4,7 @@ import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { chord, type HookApi, hook, LiveDoc, type TaskId, ToolTask } from "@earendil-works/pi-roam/v1/worker";
 import type { OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { HeavyHere, RUN_TOOL } from "../contract.ts";
-import { type Repo, repoAt } from "./repo.ts";
+import { type Repo, repoAt, SILENT } from "./repo.ts";
 import { folderOf, type Heavy, heavyIn } from "./shell.ts";
 
 /** How long a bash call waits for the server to say what is heavy, before it runs. */
@@ -52,15 +52,15 @@ async function repoOfCall(
 	context: Context,
 ): Promise<Repo> {
 	const folder = folderOf(command);
-	if (folder === undefined) return { commands: [] };
+	if (folder === undefined) return SILENT;
 	try {
 		const location = await harness?.location(conversationKey(api.conversationId), context);
 		const env = location && (await harness?.env(location, context));
-		return env === undefined ? { commands: [] } : await repoAt(env, folder, context);
+		return env === undefined ? SILENT : await repoAt(env, folder, context);
 	} catch (error) {
 		context.abortSignal?.throwIfAborted();
 		reportError("lane: reading the repository's file", error, context);
-		return { commands: [] };
+		return SILENT;
 	}
 }
 

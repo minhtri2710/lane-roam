@@ -40,6 +40,7 @@ import {
 } from "./contract.ts";
 import { lanePlugin } from "./plugin.ts";
 import { serveHeavy } from "./src/heavy.ts";
+import { servePassed } from "./src/passed.ts";
 
 const Switches = lanePlugin.thingValue(LaneTools, "switches", switchesValue(LANE_SWITCHES));
 
@@ -162,6 +163,7 @@ export const byReader: Admit<typeof SeatAgent, PiRoamPrincipal> = ({ session }, 
 export default defineFacet((host) => {
 	serveToolSwitches(host, LaneTools, LANE_SWITCHES, Switches);
 	serveHeavy(host);
+	servePassed(host);
 
 	host.serve(Line, (_params, self) => {
 		const marks = self.document(Marks);

@@ -48,10 +48,11 @@ neither read nor change them, whatever their role. Of nested projects the neares
   `npm run test`. After a command of the tools above, or a script of npm, pnpm or yarn, a file or a filter still makes
   it a part, which runs with `bash`; of any other command every call counts. Leave out `cd`, variables, `timeout`,
   quotes and signs like `&&`: an entry with them would match nothing and is not saved.
+
 ### In the repository
 
 `.pi/lane.json`, in the folder of a command or above it up to the root of its git repository, says what only the project
-knows and goes with it to every machine. Every field may be left out:
+knows and goes with it to every machine. Every field may be left out (`reuse` and `writes`: [below](#a-pass-that-counts-again)):
 
 ```json
 {
@@ -116,6 +117,39 @@ workers: process.env.LANE_WORKERS ? Number(process.env.LANE_WORKERS) : undefined
 ```
 
 - A command whose folder isn't certain gets only `LANE_WORKERS`.
+
+## A pass that counts again
+
+By default every command runs each time it is asked for. No digest shows that a database, the network or the clock is as it
+was, and the plugin can't tell which suite needs them. So a repository names in `.pi/lane.json` the commands that need
+none, and vouches for that:
+
+```json
+{
+	"reuse": ["npm run test:unit"],
+	"writes": ["coverage", "node_modules/.vite"]
+}
+```
+
+The lane then doesn't run such a command again while nothing changed since it passed. It answers with exit code 0 that this
+is an earlier result, when it passed, and that `fresh: true` runs it anyway. All of these must be the same:
+
+- the command, word for word, with nothing before or after it but `cd … &&`, `caffeinate -i` and `timeout N`; its folder
+  and the machine
+- the content and mode of every file that git tracks or would add, the commit, the branch and the index
+- inode, size and times of every ignored file (`.env`, `node_modules`) and of what links lead to outside the repository
+- all environment variables but the shell's own; versions of Node, npm, Rust and Go where the project uses them; path,
+  size and times of the usual programs (`node`, `pnpm`, `cargo`, `python3`, …)
+
+`writes` names ignored folders that the command writes and doesn't read, which are left out. Without it a suite that writes
+a cache into the repository never counts again. Files that git tracks count there too.
+
+A command always runs when it failed, was cut off, or files changed while it ran, also if they were changed back; after a
+day, or a start of Pi; and where not everything can be read, there is a submodule or another repository inside, or it takes
+over a minute. The answer says why a pass won't count. Commands with `build`, `ci`, `gate`, `deploy`, `migrate` and the
+like in them can't be named; a script that hides such a thing behind another name is the repository's to leave out.
+
+Kept are a digest, the time and the seconds, in the server's memory: no output, name or value.
 
 ## When the lane is free again
 

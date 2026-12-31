@@ -144,3 +144,19 @@ export const HeavyHere = lanePlugin.remote("heavy-here", {
 	state: {},
 	methods: { now: method(obj({}), Here) },
 });
+
+export const PassKey = str({ min: 64, max: 64 });
+/** When a command that passed ended, and how long it ran. */
+export const Pass = obj({ at: EpochMs, seconds: int() });
+/** One, or none. */
+export const Kept = arr(Pass, { max: 1 });
+
+/** The commands that passed, by what they ran on, for a session's own worker. */
+export const Passed = lanePlugin.remote("passed", {
+	version: 1,
+	params: { session: SessionId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {},
+	methods: { find: method(obj({ key: PassKey }), Kept), keep: method(obj({ key: PassKey, pass: Pass })) },
+});
