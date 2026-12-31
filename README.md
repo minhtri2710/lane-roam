@@ -49,6 +49,18 @@ and also when the worker or Pi itself stops, restarts or crashes.
 A worker that is killed outright leaves its command running. So each command gets a small watcher that kills it within
 about a second once its worker is gone, and each command starts two seconds after its turn comes.
 
+### On another machine
+
+The watcher can't see a worker from another machine, and the link may be lost while the command runs on. Pi's own daemon
+there (pi-env) and the worker send each other a sign of life every 5 seconds. When the daemon hears nothing for 30
+seconds, by its own clock, it kills the commands it runs. So a short loss of the network harms no command, a long one ends it.
+
+The server therefore remembers which command it let start there. The next one starts at once when the command's exit code
+arrived. Otherwise (a killed worker, a lost link, a stop, a timeout) it starts 45 seconds after the place in the line went:
+the daemon's 30 and 15 to spare for its checks and a slow link. The server counts them itself; the clocks of the two
+machines are never compared. For the same 45 seconds after a start of Pi, and after the update that brings this, no
+command starts on another machine. The daemon writes no file for this.
+
 ## Good to know
 
 - A command may run for an hour unless the agent gives another `timeout`. Waiting in line does not count.
@@ -57,8 +69,12 @@ about a second once its worker is gone, and each command starts two seconds afte
 - A plugin that judges `bash` commands sees one more line before the command: the watcher's.
 - A command that waits for a person's yes, because such a plugin asks, keeps the lane until it is answered or stopped,
   and its `timeout` counts only from the yes.
-- The watcher needs a machine where Pi Roam starts `bash` itself, on macOS or Linux. In a sandbox or on a remote machine
-  a command whose worker was killed may go on for a while after the lane is free.
+- The watcher needs a machine where Pi Roam starts `bash` itself, on macOS or Linux.
+- The lane is free once the command's shell ends. What it left in the background (`npm test &`) runs on beside the next
+  one, here and on another machine; the agents are told not to do that.
+- On another machine two commands can still meet when that machine slept or its daemon was frozen or killed outright, as
+  no one there counts the 30 seconds then, or when Pi knows it under two connections, which are two lines. A kind of
+  machine of another plugin whose commands don't run through pi-env gives no such promise.
 - A worker that is frozen, not dead, is taken as gone after about 30 seconds: the next command then starts while the
   frozen worker's command still runs. Once that worker is back its command is ended, and its agent is told to run it
   again.

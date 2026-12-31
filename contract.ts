@@ -85,6 +85,19 @@ export const SeatAgent = lanePlugin.remote("seat-agent", {
 	ticks: { read: { gives: ["agent"] } },
 });
 
+/**
+ * Where a seat's worker says that its command gave an exit code. Beside `Seat` for the reason `Named` is; without it, on
+ * another machine, the command counts as one that may still run.
+ */
+export const SeatOver = lanePlugin.remote("seat-over", {
+	version: 1,
+	params: { session: SessionId, seat: SeatId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {},
+	methods: { over: method(obj({})) },
+});
+
 /** What a seat runs, for those who may read its session; those who may stop the session may stop it. */
 export const SeatCommand = lanePlugin.remote("seat-command", {
 	version: 1,

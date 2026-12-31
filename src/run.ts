@@ -20,13 +20,16 @@ import {
 import { type ConversationKey, conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { chord } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool, type OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
-import { Named, RUN_TOOL, Seat } from "../contract.ts";
+import { Named, RUN_TOOL, Seat, SeatOver } from "../contract.ts";
 import { keptCommand } from "./shown.ts";
 import { watched } from "./watched.ts";
 
 const TIMEOUT_S = 3600;
 /** Longer than a watcher (`watched`) takes to notice that the last holder's worker was killed. */
 const SETTLE_MS = 2000;
+
+/** How long an ended command waits for the server to take note of it. */
+const OVER_MS = 5000;
 
 /** What the agent's bash answers scripts with. */
 const Ran = obj({ output: str(), truncated: bool(), fullOutputPath: opt(str()), exitCode: int() }, { open: true });
@@ -46,7 +49,7 @@ export function runTool(
 			"Runs a heavy `command` (a test suite, a build) with your bash once no other agent runs one here on this " +
 			"machine: one at a time, in the order asked. Waits for its turn first, however long that takes, so give a " +
 			"script that calls it no timeout. Answers what bash answers. Don't put servers or watchers here: they would " +
-			"hold the lane.",
+			"hold the lane. Don't send the command to the background either: the lane is free once the shell ends.",
 		parameters: obj({
 			command: described(str({ min: 1 }), "The bash command."),
 			timeout: opt(
@@ -87,6 +90,8 @@ export function runTool(
 					// Rejected by the stop, it ends this call, which ends the bash call it left.
 					const ran = await api.executeTool("bash", { command: watched(command), timeout }, run.context);
 					const result = ran.structuredOutput as Static<typeof Ran> | undefined;
+					// After a stop, a timeout or a lost link there is no exit code: the command may still run there.
+					if (typeof result?.exitCode === "number") await sayOver(ctx, mine);
 					const answer = {
 						output: [{ type: "text" as const, text: result?.output ?? "" }],
 						diagnostics: ran.diagnostics,
@@ -103,6 +108,10 @@ export function runTool(
 		},
 	});
 }
+
+/** Says that the command is over. Unsaid, the next one on another machine only waits longer. */
+const sayOver = (ctx: Call, mine: ParamsOf<typeof SeatOver>) =>
+	Promise.race([ctx.get(SeatOver, mine).then((seat) => seat.over({}, ctx)), sleep(OVER_MS, ctx)]).catch(() => {});
 
 const stoppedByPerson = () =>
 	forbidden("A person stopped this command in the heavy lane. Don't run it again unless they ask.");
@@ -127,6 +136,9 @@ export async function turnOf(seat: HeldSeat, tell: (ahead: number) => Promise<vo
 		if (ahead > 0) turn = await until(seat.turn, (now) => now.stopped || now.ahead !== ahead, ctx);
 		else {
 			await sleep(SETTLE_MS, ctx);
+			turn = seat.turn.value;
+			// Meanwhile the server's part may have been loaded anew, and lets no one start for a while.
+			if (turn.ahead > 0 || turn.stopped) continue;
 			if (await seat.start({}, ctx)) return;
 			turn = seat.turn.value;
 		}
