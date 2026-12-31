@@ -277,24 +277,34 @@ function bare(words: readonly string[]): readonly string[] {
 }
 
 /** Options of these name another folder to work in. */
-const ELSEWHERE = new Set(["-C", "--dir", "--cwd", "--prefix", "--manifest-path"]);
+const ELSEWHERE = new Set(["--dir", "--directory", "--chdir", "--cwd", "--prefix", "--manifest-path"]);
+
+/** Whether a command may move itself or what comes after it to another folder. */
+function moves(words: readonly string[]): boolean {
+	const [name = ""] = bare(words);
+	return (
+		["cd", "pushd", "popd"].includes(name) ||
+		// As in `bash -c "cd …"`.
+		words.some((word) => /\bcd\s/.test(word)) ||
+		(words.some((word) => PROGRAMS.has(nameOf(word))) &&
+			words.some((word) => word.startsWith("-C") || ELSEWHERE.has(word.split("=", 1)[0]!)))
+	);
+}
 
 /**
  * The folder that the commands in `text` run in, as a leading `cd` names it, "." without one. Undefined where it is not
- * certain that all of them run there.
+ * certain that all of them run there: a `cd` in a subshell, a pipe or the background moves only itself.
  */
 export function folderOf(text: string): string | undefined {
-	const all = commandsOf(text)?.map(bare);
+	const all = commandsOf(text);
 	if (all === undefined) return undefined;
-	const [first = [], ...rest] = all;
-	const others = first[0] === "cd" ? rest : all;
-	const moves = ([name, ...words]: readonly string[]) =>
-		["cd", "pushd", "popd"].includes(name ?? "") ||
-		(PROGRAMS.has(nameOf(name)) && words.some((word) => ELSEWHERE.has(word.split("=", 1)[0]!)));
-	if (others.some(moves)) return undefined;
-	if (first[0] !== "cd") return ".";
-	const [, folder, more] = first;
-	return folder === undefined || more !== undefined || folder === "-" || folder.includes(UNKNOWN) ? undefined : folder;
+	const leads = /^\s*cd\s(?![^|&\n]*(?:\|(?!\|)|&(?!&)))/.test(text);
+	if ((leads ? all.slice(1) : all).some(moves)) return undefined;
+	if (!leads) return ".";
+	const [, folder, more] = all[0]!;
+	return folder === undefined || more !== undefined || folder.startsWith("-") || folder.includes(UNKNOWN)
+		? undefined
+		: folder;
 }
 
 /** What is heavy where a session is: the commands named there, and the defaults but for those turned off. */

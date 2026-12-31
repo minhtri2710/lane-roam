@@ -15,6 +15,8 @@ interface Look {
 
 export interface Reuse {
 	look(context: Context): Promise<Look>;
+	/** Forgets the pass on `print`, before a run that may not pass. Whether it is gone. */
+	drop(print: Print, context: Context): Promise<boolean>;
 	/** Keeps a pass that began on `before` and ended now; why it can't count, if so. */
 	keep(before: Print, startedAt: number, context: Context): Promise<string | undefined>;
 }
@@ -24,7 +26,8 @@ export function reuseOf(
 	{ env, folder, command, repo }: { env: ExecutionEnv; folder: string; command: string; repo: Repo },
 	{ session, machine }: { session: SessionId; machine: MachineId },
 ): Reuse | undefined {
-	const bare = shownCommand(command).trim().replace(/\s+/g, " ");
+	const shown = shownCommand(command).trim();
+	const bare = shown.replace(/[ \t]+/g, " ");
 	if (!repo.reuse.includes(bare)) return undefined;
 	const take = (context: Context) => fingerprint(env, folder, JSON.stringify([machine, bare]), repo.writes, context);
 	/** Without it the command just runs, and its pass counts for nothing. */
@@ -56,7 +59,13 @@ export function reuseOf(
 		await chord(async (ctx) => (await ctx.get(Passed, { session })).keep({ key: after.key, pass }, ctx), context);
 		return undefined;
 	};
+	const drop = async (print: Print, context: Context) => {
+		if ("key" in print)
+			await chord(async (ctx) => (await ctx.get(Passed, { session })).drop({ key: print.key }, ctx), context);
+		return true;
+	};
 	return {
+		drop: (print, context) => orElse(drop(print, context), false, context),
 		look: (context) => orElse(look(context), { print: { why: failed } }, context),
 		keep: (before, startedAt, context) =>
 			orElse<string | undefined>(keep(before, startedAt, context), failed, context),

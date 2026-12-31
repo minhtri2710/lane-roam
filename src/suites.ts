@@ -15,6 +15,7 @@ export const DEFAULTS = [
 export type Default = (typeof DEFAULTS)[number];
 
 /** The words after a command that leave it a whole run; every other one may narrow it. */
+// A settings file is not among them for Vitest, Jest and Playwright: another one often holds another, smaller suite.
 interface Whole {
 	/** Options without a value, or with one after "=". */
 	readonly flags: ReadonlySet<string>;
@@ -29,20 +30,20 @@ const whole = (flags: string, takes: string, words = ""): Whole => ({
 });
 
 const VITEST = whole(
-	"run coverage silent pass-with-no-tests color no-color globals isolate no-isolate file-parallelism " +
+	"run coverage no-coverage silent pass-with-no-tests color no-color globals isolate no-isolate file-parallelism " +
 		"no-file-parallelism no-watch watch=false no-cache allow-only log-heap-usage hide-skipped-tests update -u",
-	"config -c reporter output-file pool max-workers min-workers test-timeout hook-timeout teardown-timeout retry bail " +
+	"reporter output-file pool max-workers min-workers test-timeout hook-timeout teardown-timeout retry bail " +
 		"environment mode",
 	"run",
 );
 const JEST = whole(
-	"coverage ci run-in-band -i silent verbose no-cache pass-with-no-tests force-exit detect-open-handles colors bail -b " +
+	"coverage no-coverage ci run-in-band -i silent verbose no-cache pass-with-no-tests force-exit detect-open-handles colors bail -b " +
 		"no-watchman log-heap-usage update-snapshot -u json watch=false watch-all=false",
-	"max-workers -w config -c reporters test-timeout output-file coverage-directory coverage-reporters env",
+	"max-workers -w reporters test-timeout output-file coverage-directory coverage-reporters env",
 );
 const PLAYWRIGHT = whole(
-	"headed quiet forbid-only fully-parallel pass-with-no-tests -x",
-	"workers -j retries reporter timeout global-timeout config -c output trace max-failures repeat-each",
+	"headed quiet forbid-only fully-parallel pass-with-no-tests -x update-snapshots -u",
+	"workers -j retries reporter timeout global-timeout output trace max-failures repeat-each",
 );
 const CARGO = whole(
 	"workspace all all-targets all-features no-default-features release -r no-fail-fast no-run keep-going quiet -q " +
@@ -56,11 +57,14 @@ const GO = whole(
 	"./... ... all",
 );
 const both = (key: "flags" | "takes") => [VITEST, JEST, PLAYWRIGHT].flatMap((tool) => [...tool[key]]);
-/** A package's script, whose runner is not known. "-w" watches in one and takes a number in another. */
+/**
+ * A package's script, whose runner is not known, and npm's own options after it. "-w" watches in one and takes a number in
+ * another.
+ */
 const SCRIPT: Whole = {
-	flags: new Set([...both("flags"), "if-present"]),
-	takes: new Set(both("takes").filter((option) => option !== "-w")),
-	words: new Set(),
+	flags: new Set([...both("flags"), "if-present", "workspaces", "ws", "-s"]),
+	takes: new Set([...both("takes").filter((option) => option !== "-w"), "prefix"]),
+	words: new Set(["run"]),
 };
 
 /** "--maxWorkers" and "--max-workers" are one option, as are Go's "-race" and "--race"; "-c" stays "-c". */
@@ -79,8 +83,8 @@ function narrows(words: readonly string[], { flags, takes, words: known }: Whole
 		const [said, value] = word.split("=", 2) as [string, string?];
 		// "--coverage.enabled" sets a part of "--coverage".
 		const option = optionOf(said).split(".")[0]!;
-		// "-j4"
-		if (takes.has(option) || (/^-\w\d+$/.test(word) && takes.has(word.slice(0, 2)))) {
+		// "-j4", "-Dwarnings"
+		if (takes.has(option) || (/^-(?:\w\d+$|[DWAF]\w)/.test(word) && takes.has(word.slice(0, 2)))) {
 			if (takes.has(option) && value === undefined) at++;
 		} else if (value === undefined ? !flags.has(option) : !flags.has(option) && !flags.has(`${option}=${value}`))
 			return true;
@@ -97,13 +101,17 @@ const TOOLS: ReadonlyMap<string, Whole> = new Map([
 ]);
 const MANAGERS = new Set(["npm", "pnpm", "yarn"]);
 /** Programs that can work in another folder than the one they are started in. */
-export const PROGRAMS: ReadonlySet<string> = new Set([...MANAGERS, "cargo", "go", "npx"]);
+export const PROGRAMS: ReadonlySet<string> = new Set([...MANAGERS, "cargo", "go", "npx", "make", "env"]);
 /** What may stand between a program and its subcommand without choosing a package. */
 const MANAGER = whole(
 	"silent -s quiet -q recursive -r workspaces ws if-present color no-color",
 	"prefix dir -C cwd loglevel reporter",
 );
-const PNPM = { ...MANAGER, flags: new Set([...MANAGER.flags, "workspace-root", "-w"]) };
+const PNPM: Whole = {
+	...MANAGER,
+	flags: new Set([...MANAGER.flags, ..."workspace-root -w parallel stream bail no-bail sort no-sort".split(" ")]),
+	takes: new Set([...MANAGER.takes, "workspace-concurrency"]),
+};
 const NPX = whole("yes -y no-install no", "");
 const ALIASES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 	npm: { t: "test", tst: "test" },
@@ -140,8 +148,10 @@ function plain(words: readonly string[]): readonly string[] {
 		let left = past(rest, options);
 		if (left?.[0] === "exec" || left?.[0] === "dlx" || left?.[0] === "x")
 			return tool(past(left.slice(1), NPX)) ?? words;
-		if (left?.[0] === "run" || left?.[0] === "run-script") left = past(left.slice(1), options);
-		else if (name !== "npm" && tool(left) !== undefined) return tool(left)!;
+		const script = left?.[0] === "run" || left?.[0] === "run-script";
+		if (script) left = past(left!.slice(1), options);
+		// Without a script of that name Yarn runs the tool, also after "run", and pnpm only without.
+		if ((name === "yarn" || (name === "pnpm" && !script)) && tool(left) !== undefined) return tool(left)!;
 		if (left?.[0] === undefined) return words;
 		return [name, ALIASES[name]?.[left[0]] ?? left[0], ...left.slice(1)];
 	}

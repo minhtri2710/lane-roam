@@ -16,7 +16,7 @@ const Said = obj({
 	heavy: opt(arr(Command, { max: 50 })),
 	/** Commands whose pass counts again while nothing changed: for each the repository vouches for what no file shows. */
 	reuse: opt(arr(Command, { max: 20 })),
-	/** Ignored folders that those commands write and don't read. */
+	/** Ignored folders that those commands write and don't read, from the folder of `.pi`. */
 	writes: opt(arr(Command, { max: 20 })),
 });
 
@@ -25,6 +25,7 @@ export interface Repo {
 	readonly quick?: string;
 	readonly commands: readonly string[];
 	readonly reuse: readonly string[];
+	/** From the root of the git repository. */
 	readonly writes: readonly string[];
 	readonly problem?: string;
 }
@@ -32,11 +33,13 @@ export const SILENT: Repo = { commands: [], reuse: [], writes: [] };
 
 /** Words of commands that are run for what they do, not for their answer. */
 const DOES =
-	/(^|[^a-z])(build|ci|gate|deploy|release|publish|migrat[a-z]*|push|install|add|seed|reset|start|serve|dev|fix|update|u)([^a-z]|$)/i;
+	/(^|[^a-z])((pre|post|re|un)?(build|deploy|releas|publish|migrat|install|seed|reset|clean)[a-z]*|(ci|gate|push|add|drop|start|serve|dev|fix|update|u)(?![a-z]))/i;
+const does = (command: string) => DOES.test(command.replace(/([a-z\d])([A-Z])/g, "$1 $2"));
 /** A folder below the root that may hold only output. */
 const isOutput = (path: string) =>
 	path.split("/").every((part) => !["", ".", "..", ".git"].includes(part) && !part.startsWith(".env")) &&
-	path !== "node_modules";
+	// Of installed packages only the caches that tools keep among them.
+	!/(^|\/)node_modules(?!\/\.(vite|cache|tmp))/.test(path);
 
 /** What the text of a repository's file says. */
 export function repoOf(text: string): Repo {
@@ -53,8 +56,8 @@ export function repoOf(text: string): Repo {
 	const commands = [...(full === undefined ? [] : [full]), ...heavy].map((each) => each.trim());
 	const none = [...commands, ...reuse].find((each) => !canBeHeavy(each));
 	if (none !== undefined) return wrong(`"${none}" would match nothing: name one command, without cd, variables or &&`);
-	const does = reuse.find((each) => DOES.test(each));
-	if (does !== undefined) return wrong(`"reuse" can't name "${does}": it is run for what it does`);
+	const acts = reuse.find(does);
+	if (acts !== undefined) return wrong(`"reuse" can't name "${acts}": it is run for what it does`);
 	const kept = writes.find((each) => !isOutput(each));
 	if (kept !== undefined) return wrong(`"writes" can't name "${kept}": only a folder of output below the root`);
 	return { commands, reuse, writes, ...(quick === undefined ? {} : { quick }) };
@@ -82,8 +85,11 @@ export async function repoAt(env: ExecutionEnv, folder: string, context: Context
 			}),
 		);
 		const root = found.findIndex(({ git }) => git);
-		const text = found.slice(0, Math.max(root, 0) + 1).find((each) => each.text !== undefined)?.text;
-		return text === undefined ? SILENT : repoOf(text);
+		const nearest = found.slice(0, Math.max(root, 0) + 1).findIndex(({ text }) => text !== undefined);
+		if (nearest === -1) return SILENT;
+		const repo = repoOf(found[nearest]!.text!);
+		const below = root === -1 ? "" : above[nearest]!.slice(above[root]!.length + 1);
+		return below === "" ? repo : { ...repo, writes: repo.writes.map((each) => `${below}/${each}`) };
 	} catch {
 		context.abortSignal?.throwIfAborted();
 		return SILENT;

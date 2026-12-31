@@ -80,6 +80,13 @@ it("is another one after each change that may matter", async () => {
 	await changed("an ignored secret", () => writeFileSync(at(".env"), "SECRET=hunter3"));
 	await changed("an installed package", () => writeFileSync(at("node_modules/dep/index.js"), "two"));
 	await changed("what a link outside leads to", () => writeFileSync(join(root, "outside/lib.js"), "two"));
+	await changed("a package that a folder above brings", () => {
+		mkdirSync(join(root, "node_modules/up"), { recursive: true });
+		writeFileSync(join(root, "node_modules/up/index.js"), "one");
+	});
+	await changed("its content", () => writeFileSync(join(root, "node_modules/up/index.js"), "two"));
+	await changed("settings above", () => writeFileSync(join(root, "package.json"), "{}"));
+	await changed("a tag", () => git("tag", "v1"));
 	await changed("a file hidden from git status", () => {
 		git("update-index", "--assume-unchanged", "src/a.ts");
 		writeFileSync(at("src/a.ts"), "three");

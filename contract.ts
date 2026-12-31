@@ -158,5 +158,9 @@ export const Passed = lanePlugin.remote("passed", {
 	hostAddress: () => Server(),
 	admission: obj({}),
 	state: {},
-	methods: { find: method(obj({ key: PassKey }), Kept), keep: method(obj({ key: PassKey, pass: Pass })) },
+	methods: {
+		find: method(obj({ key: PassKey }), Kept),
+		keep: method(obj({ key: PassKey, pass: Pass })),
+		drop: method(obj({ key: PassKey })),
+	},
 });

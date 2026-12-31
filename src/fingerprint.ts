@@ -15,6 +15,7 @@ const SCRIPT = String.raw`
 use strict; use warnings;
 use Cwd qw(getcwd realpath); use Digest::SHA; use POSIX (); use Time::HiRes qw(lstat);
 my ($seed, @writes) = @ARGV;
+none('CDPATH is set') if length($ENV{CDPATH} // '');
 sub none { print STDERR "$_[0]\n"; exit 3 }
 sub run { open(my $out, '-|', @_) or none("$_[0] did not start"); local $/; my $said = <$out>; close $out or none("$_[0] failed"); $said // '' }
 my $here = getcwd();
@@ -25,7 +26,7 @@ sub add { my $to = shift; $to->add(map { length($_) . ':' . $_ } @_) }
 add($key, $seed, $here, join(' ', POSIX::uname()));
 my $index = run(qw(git ls-files -s -z));
 none('it has a git submodule') if $index =~ /(?:^|\0)160000 /;
-add($key, $index, run(qw(git rev-parse HEAD)), run(qw(git rev-parse --abbrev-ref HEAD)));
+add($key, $index, run(qw(git rev-parse HEAD)), run(qw(git rev-parse --abbrev-ref HEAD)), run(qw(git for-each-ref refs/tags)), run(qw(git config --list)));
 my (%plain, %holds);
 for my $path (split /\0/, run(qw(git ls-files -z -c -o --exclude-standard))) {
 	none("another repository is inside: $path") if $path =~ m{/$};
@@ -72,7 +73,25 @@ sub walk {
 		}
 	}
 }
+sub led {
+	my $path = shift;
+	return if !-e $path;
+	outside($path);
+	my $real = realpath($path);
+	outside($real) if defined $real;
+}
 walk('.', 1);
+# Tools also read these above the repository, and in the person's own folder.
+for (my $up = $top; $up =~ s{/[^/]*$}{};) {
+	for my $path (map { glob "\"$up\"/$_" } qw(node_modules package.json pnpm-workspace.yaml .npmrc .yarnrc* tsconfig*.json .babelrc* babel.config.*
+		.cargo/config* rust-toolchain* go.work* .tool-versions .nvmrc .node-version .python-version)) {
+		led($path);
+	}
+}
+my $home = $ENV{HOME} // '';
+for my $path ("$home/.npmrc", map { ("$_/config", "$_/config.toml") } $ENV{CARGO_HOME} // "$home/.cargo") {
+	led($path);
+}
 for my $name (sort keys %ENV) {
 	add($key, 'variable', $name, $ENV{$name}) if $name !~ /^(?:_|PWD|OLDPWD|SHLVL)$/;
 }
@@ -85,7 +104,7 @@ for my $name (qw(sh bash git make cc node npm npx pnpm yarn bun deno cargo rustc
 		last;
 	}
 }
-my %versions = ('package.json' => [[qw(node --version)]], 'Cargo.toml' => [[qw(rustc -vV)], [qw(cargo -V)]], 'go.mod' => [[qw(go version)]]);
+my %versions = ('package.json' => [[qw(node --version)]], 'Cargo.toml' => [[qw(rustc -vV)], [qw(cargo -V)]], 'go.mod' => [[qw(go version)], [qw(go env GOFLAGS GOOS GOARCH CGO_ENABLED GOEXPERIMENT GOWORK GOTOOLCHAIN)]], 'pyproject.toml' => [[qw(python3 -VV)]]);
 chdir $here or none("$here can't be opened");
 for my $file (sort keys %versions) {
 	add($key, run(@$_)) for -e $file || -e "$top/$file" ? @{$versions{$file}} : ();

@@ -184,7 +184,7 @@ it("lets a pass count again only for a command the repository names, while nothi
 	const lane = async (args: object = {}) => {
 		const call = JSON.stringify({ command: "cd repo && sh suite.sh", ...args });
 		const { text } = await script(`return await ${RUN}(${call})
-	.then((ran) => "exit " + ran.exitCode + ": " + ran.output, (error) => String(error));`);
+	.then((ran) => "exit " + ran.exitCode + ": " + ran.output + (ran.notes ?? ""), (error) => String(error));`);
 		return text;
 	};
 	const count = () => readFileSync(runs, "utf8").split("\n").length - 1;
@@ -193,6 +193,7 @@ it("lets a pass count again only for a command the repository names, while nothi
 		const said = await lane(args);
 		assert.equal(count(), before + 1, `${what}: ${said}`);
 		assert.doesNotMatch(said, /EARLIER/, what);
+		return said;
 	};
 	const countsAgain = async () => {
 		const before = count();
@@ -215,8 +216,16 @@ it("lets a pass count again only for a command the repository names, while nothi
 	inRepo("how", "exit 1");
 	await runsNow("a failing one");
 	await runsNow("again after a failure");
+	// What no file shows, as a database: it is only told by the run.
+	inRepo("how", `. ${join(gate, "outside")}`);
+	writeFileSync(join(gate, "outside"), "true");
+	await runsNow("one that depends on something outside");
+	await countsAgain();
+	writeFileSync(join(gate, "outside"), "exit 1");
+	await runsNow("fresh, and failing", { fresh: true });
+	await runsNow("again after the failure");
 	inRepo("how", "echo x >> a.ts");
-	await runsNow("one that changes the code");
+	assert.match(await runsNow("one that changes the code"), /won't count again: files changed while it ran/);
 	await runsNow("again after that");
 	inRepo("how", "sleep 60");
 	await runsNow("one cut off", { timeout: 1 });

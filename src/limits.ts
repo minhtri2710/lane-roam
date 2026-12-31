@@ -25,13 +25,19 @@ else kb=$(($(sysctl -n hw.memsize) / 1024)); fi
 echo "machine $cores $kb"
 `;
 
-/** Says for each tool of the repository whether nothing there, nor in the person's own settings, sets its workers. */
+/**
+ * Says for each tool of the repository whether nothing there, nor in the person's own settings, sets its workers.
+ * `unset_in_repo`: no file that git tracks or would add names it, nor an ignored one of variables or of Vite's settings.
+ */
 const TOOLS = `top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
-if [ -f package.json ] || [ -f "$top/package.json" ]; then
-	git -C "$top" grep -qiIE --untracked '${VITEST_SET}' -- . ':!*.md' ':!*-lock.*' ':!*.lock' 2>/dev/null
-	[ $? -eq 1 ] && echo vitest
-fi
-if [ -f Cargo.toml ] || [ -f "$top/Cargo.toml" ]; then
+unset_in_repo() {
+	git -C "$top" grep -qiIE --untracked "$1" -- . ':!*.md' ':!*-lock.*' ':!*.lock' 2>/dev/null
+	[ $? -eq 1 ] || return 1
+	! git -C "$top" ls-files -o -i --exclude-standard --directory | grep -E '(^|/)([.]env|vite)[^/]*$' |
+		while IFS= read -r file; do grep -iE "$1" "$top/$file"; done | grep -q .
+}
+if { [ -f package.json ] || [ -f "$top/package.json" ]; } && unset_in_repo '${VITEST_SET}'; then echo vitest; fi
+if { [ -f Cargo.toml ] || [ -f "$top/Cargo.toml" ]; } && unset_in_repo 'RUST_TEST_THREADS|CARGO_BUILD_JOBS'; then
 	at=$PWD
 	set -- /dev/null "\${CARGO_HOME:-$HOME/.cargo}"/config*
 	while [ "$at" != / ]; do
@@ -49,7 +55,7 @@ if [ -f Cargo.toml ] || [ -f "$top/Cargo.toml" ]; then
 		[ $? -eq 1 ] && echo cargo
 	fi
 fi
-if [ -f go.mod ] || [ -f go.work ]; then
+if { [ -f go.mod ] || [ -f go.work ]; } && unset_in_repo GOFLAGS; then
 	flags=$(GOTOOLCHAIN=local go env GOFLAGS 2>/dev/null) && [ -z "$flags" ] && echo go
 fi
 exit 0

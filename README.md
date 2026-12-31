@@ -28,17 +28,17 @@ that holds for whole runs of these, in every project and outside of one:
 
 | Default | Held for the lane | Still runs with `bash` |
 | --- | --- | --- |
-| Vitest | `vitest`, `npx vitest run --coverage` | a file, `-t`, `--changed`, `--project`, `related`, `--watch` |
-| Playwright | `npx playwright test`, `… --workers=2` | a file, `-g`, `--project`, `--last-failed`, `--ui` |
-| Jest | `jest`, `npx jest --ci` | a file, `-t`, `--onlyChanged`, `--watch` |
+| Vitest | `vitest`, `npx vitest run --coverage` | a file, `-t`, `--changed`, `--project`, `--config`, `related`, `--watch` |
+| Playwright | `npx playwright test`, `… --workers=2` | a file, `-g`, `--project`, `--config`, `--last-failed`, `--ui` |
+| Jest | `jest`, `npx jest --ci` | a file, `-t`, `--config`, `--onlyChanged`, `--watch` |
 | npm, pnpm and yarn test | `npm test`, `npm run test`, `pnpm -r test` | `npm test -- one.test.ts`, `--filter web`, `-w web`, `test:unit` |
 | cargo test | `cargo test`, `cargo test --workspace` | `-p one`, a name, `--test api`, `--lib` |
 | cargo build | `cargo build`, `cargo build --release` | `-p one`, `--bin one`, `cargo check` |
 | cargo clippy | `cargo clippy --all-targets` | `-p one` |
 | go test ./... | `go test ./...`, `go test -race ./...` | `go test ./one/...`, `-run`, `-short` |
 
-A word after the command that the plugin doesn't know lets it run with `bash`: it may choose a part. `cd one && npm test`
-counts as a whole run, of what is in that folder.
+A word after the command that the plugin doesn't know lets it run with `bash`: it may choose a part, as another
+settings file often does. `cd one && npm test` counts as a whole run, of what is in that folder.
 
 A project's Settings, under Agent tools, Heavy lane, turn each default off there, and take a list of more heavy commands,
 one per line: `npm run build`, `pnpm verify`. Editors of the project change them, others there see them; agents can
@@ -79,7 +79,8 @@ read for a command whose folder isn't certain (`cd $DIR && …`, two `cd`, `pnpm
   `bash -c "…"`, `xargs`, a terminal that an agent opens. So does a command that can't be read, one with `case`, and any
   command while the server doesn't answer. A session that is moved out of the project leaves its list.
 - Commands that people type themselves are never refused.
-- Another plugin that runs its checks with the agent's `bash` is refused too, and says so.
+- Another plugin that runs its checks with the agent's `bash` is refused too, and says so. In Swarm, mark a stage with a
+  whole suite as heavy: it then takes the lane.
 - An agent without the lane's tool can't run them at all; the refusal tells it to say so.
 
 ## Workers
@@ -91,18 +92,20 @@ workers = min(cores / 2, memory / 4 GB), rounded down, at least 1
 ```
 
 Half the cores, since the agents, their editors and servers, or production, run beside the lane. Half the memory, at 2 GB
-for each worker. A machine with 8 cores and 24 GB gives 4, one with 16 cores and 16 GB 4, one with 2 cores 1.
+for each worker. A machine with 8 cores and 16 GB gives 4, one with 16 cores and 16 GB 4, one with 2 cores 1.
 
 | Tool | Gets the number by | Left alone where |
 | --- | --- | --- |
-| Vitest | `VITEST_MAX_WORKERS` | the command or any file of the repository (but Markdown and lock files) names workers, threads, forks or file parallelism |
-| Cargo | `CARGO_BUILD_JOBS`, `RUST_TEST_THREADS` | a `.cargo/config.toml` of the repository, above it or in Cargo's home names `jobs` or `RUST_TEST_THREADS`, or includes another file |
-| Go | `GOFLAGS=-p=…` | `go env GOFLAGS` says something |
+| Vitest | `VITEST_MAX_WORKERS` | the command or a file of the repository names workers, threads, forks or file parallelism |
+| Cargo | `CARGO_BUILD_JOBS`, `RUST_TEST_THREADS` | a file of the repository names one of the two, or a `.cargo/config.toml` there, above it or in Cargo's home names `jobs` or includes another file |
+| Go | `GOFLAGS=-p=…` | a file of the repository names `GOFLAGS`, or `go env GOFLAGS` says something |
 | Jest, Playwright, `node --test` | nothing: they read no variable for it | always |
 
 - A variable that is set already stays, and an option of the command wins (`cargo test -j 2`). The variables of Vitest and
   Cargo would beat the repository's settings, also a `fileParallelism: false` that keeps tests of one database apart. So
   a repository that sets anything of the kind anywhere gets none of them, for all its suites.
+- Files of the repository are those that git tracks or would add, but Markdown and lock files, and of the ignored ones
+  `.env*` and `vite*`.
 - Vitest settings that come from a package outside the repository are not seen. Set `VITEST_MAX_WORKERS` there.
 - For the others, and for a repository with settings of its own, let these read `LANE_WORKERS`. Outside the lane it is
   not set:
@@ -140,13 +143,18 @@ is an earlier result, when it passed, and that `fresh: true` runs it anyway. All
 - inode, size and times of every ignored file (`.env`, `node_modules`) and of what links lead to outside the repository
 - all environment variables but the shell's own; versions of Node, npm, Rust and Go where the project uses them; path,
   size and times of the usual programs (`node`, `pnpm`, `cargo`, `python3`, …)
+- git's settings and tags, and what tools read outside the repository: `node_modules`, `package.json`, `tsconfig*.json`,
+  `.npmrc`, `.cargo/config*` and the like in the folders above, `.npmrc` and Cargo's settings in the home folder
 
-`writes` names ignored folders that the command writes and doesn't read, which are left out. Without it a suite that writes
+Anything else outside, as a settings file of another tool in the home folder, is the repository's to rule out.
+
+`writes` names ignored folders, from the folder of `.pi`, that the command writes and doesn't read, which are left out. Without it a suite that writes
 a cache into the repository never counts again. Files that git tracks count there too.
 
 A command always runs when it failed, was cut off, or files changed while it ran, also if they were changed back; after a
 day, or a start of Pi; and where not everything can be read, there is a submodule or another repository inside, or it takes
-over a minute. The answer says why a pass won't count. Commands with `build`, `ci`, `gate`, `deploy`, `migrate` and the
+over a minute. A run that fails also ends an earlier pass on the same
+code. The answer says in `notes` why a pass won't count. Commands with `build`, `ci`, `gate`, `deploy`, `migrate` and the
 like in them can't be named; a script that hides such a thing behind another name is the repository's to leave out.
 
 Kept are a digest, the time and the seconds, in the server's memory: no output, name or value.

@@ -129,13 +129,22 @@ it("tells an entry that could match nothing", () => {
 /** Per default: the runs it holds back, and those of a part, or of something else, that stay in bash. */
 const RUNS: Readonly<Record<Default, readonly [whole: readonly string[], part: readonly string[]]>> = {
 	vitest: [
-		["vitest", "npx vitest run", "pnpm vitest run --coverage", "pnpm exec vitest --config a.ts", "yarn vitest --run"],
+		[
+			"vitest",
+			"npx vitest run",
+			"pnpm vitest run --coverage",
+			"pnpm exec vitest --no-coverage",
+			"yarn vitest --run",
+			"yarn run vitest run",
+		],
 		[
 			"npx vitest run src/a.test.ts",
 			"pnpm vitest --changed",
 			"vitest run -t name",
 			"vitest run --project web",
 			"vitest related a.ts",
+			"vitest run --config unit.config.ts",
+			"vitest watch",
 			"vitest --watch",
 			"vitest run $FILES",
 			"npx -p other vitest",
@@ -143,22 +152,48 @@ const RUNS: Readonly<Record<Default, readonly [whole: readonly string[], part: r
 		],
 	],
 	playwright: [
-		["npx playwright test", "pnpm exec playwright test --workers=2", "playwright test -j 4 --reporter list"],
+		[
+			"npx playwright test",
+			"pnpm exec playwright test --workers=2",
+			"playwright test -j 4 --reporter list",
+			"yarn run playwright test --update-snapshots",
+		],
 		[
 			"npx playwright test e2e/a.spec.ts",
 			"npx playwright test -g name",
 			"npx playwright test --project=web",
 			"npx playwright test --last-failed",
 			"npx playwright test --ui",
+			"npx playwright test -c smoke.config.ts",
 			"npx playwright install",
 		],
 	],
 	jest: [
 		["jest", "npx jest --ci -w 2", "node_modules/.bin/jest --runInBand"],
-		["jest a.test.js", "npx jest -t name", "jest --onlyChanged", "jest --watch", "jest --findRelatedTests a.js"],
+		[
+			"jest a.test.js",
+			"jest -c unit.config.js",
+			"npx jest -t name",
+			"jest --onlyChanged",
+			"jest --watch",
+			"jest --findRelatedTests a.js",
+		],
 	],
 	"package-test": [
-		["npm test", "npm run -s test", "pnpm test", "pnpm -r test", "yarn test --coverage", "npm t -- --watch=false"],
+		[
+			"npm test",
+			"npm run -s test",
+			"pnpm test",
+			"pnpm -r test",
+			"yarn test --coverage",
+			"npm t -- --watch=false",
+			"npm test --workspaces --if-present",
+			"npm run test -ws",
+			"npm test --prefix web",
+			"npm test -s",
+			"pnpm test -- run",
+			"pnpm -r --parallel --workspace-concurrency 2 test",
+		],
 		[
 			"npm test -- one.test.ts",
 			"npm test one.test.ts",
@@ -179,7 +214,10 @@ const RUNS: Readonly<Record<Default, readonly [whole: readonly string[], part: r
 		["cargo build", "cargo b --release"],
 		["cargo build -p a", "cargo check", "cargo build --bin a"],
 	],
-	"cargo-clippy": [["cargo clippy --all-targets -- -D warnings"], ["cargo clippy -p a", "cargo fmt"]],
+	"cargo-clippy": [
+		["cargo clippy --all-targets -- -D warnings", "cargo clippy -- -Dwarnings"],
+		["cargo clippy -p a", "cargo fmt"],
+	],
 	"go-test": [
 		["go test ./...", "go test -race -count=1 ./...", "go test ./... -timeout 5m"],
 		["go test ./internal/...", "go test", "go test -run Name ./...", "go test -short ./...", "go vet ./..."],

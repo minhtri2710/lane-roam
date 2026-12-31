@@ -27,7 +27,11 @@ const Passes = lanePlugin.document("passes", {
 const Store = lanePlugin.local("passes-kept", {
 	version: 1,
 	params: {},
-	members: { find: method(obj({ key: PassKey }), Kept), keep: method(obj({ key: PassKey, pass: Pass })) },
+	members: {
+		find: method(obj({ key: PassKey }), Kept),
+		keep: method(obj({ key: PassKey, pass: Pass })),
+		drop: method(obj({ key: PassKey })),
+	},
 });
 
 const ownWorker: Admit<typeof Passed, PiRoamPrincipal> = ({ session }, principal) =>
@@ -55,13 +59,22 @@ export function servePassed(host: FacetHost<PiRoamPrincipal>): void {
 						if (at >= MOST || !counts({ at: when })) delete passes[each];
 					return null;
 				}, ctx),
+			drop: ({ key }, ctx) =>
+				self.tx(async (tx) => {
+					delete (await tx.draft(document)).passes[key];
+					return null;
+				}, ctx),
 		};
 	});
 	host.serve(
 		Passed,
 		(_params, _principal, _admitted, self) => {
 			const store = self.get(Store, {});
-			return { find: (args, ctx) => store.find(args, ctx), keep: (args, ctx) => store.keep(args, ctx) };
+			return {
+				find: (args, ctx) => store.find(args, ctx),
+				keep: (args, ctx) => store.keep(args, ctx),
+				drop: (args, ctx) => store.drop(args, ctx),
+			};
 		},
 		{ admit: ownWorker },
 	);

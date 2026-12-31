@@ -25,10 +25,17 @@ it("takes the full run and the heavy commands, and says why it takes nothing", (
 		['{ "heavy": "pnpm e2e" }', /heavy/],
 		['{ "off": ["vitest"] }', /is not used/],
 		['{ "heavy": ["cd app && pnpm e2e"] }', /would match nothing/],
-		...["npm run build", "pnpm ci:local", "sh gate.sh", "pnpm migrate", "make deploy", "npx vitest run -u"].map(
-			(each) => [JSON.stringify({ reuse: [each] }), /run for what it does/] as const,
-		),
-		...["/tmp/out", "../out", ".", "node_modules", ".env", "app/.env.local"].map(
+		...[
+			"npm run build",
+			"pnpm ci:local",
+			"sh gate.sh",
+			"pnpm migrate",
+			"make deploy",
+			"npx vitest run -u",
+			"npm run rebuildAll",
+			"npm run dbMigrate",
+		].map((each) => [JSON.stringify({ reuse: [each] }), /run for what it does/] as const),
+		...["/tmp/out", "../out", ".", "node_modules", ".env", "app/.env.local", "web/node_modules"].map(
 			(each) => [JSON.stringify({ writes: [each] }), /only a folder of output/] as const,
 		),
 	] as const) {
@@ -64,6 +71,12 @@ it("knows the folder of a command only where all of it runs there", () => {
 		"npm test && cd a",
 		"cd $DIR && npm test",
 		"cd - && npm test",
+		"(cd a && npm run build) && npm test",
+		"x=$(cd a && pwd); npm test",
+		"cd a | cat; npm test",
+		"env -C a npm test",
+		"make -C a test",
+		"bash -c 'cd a && npm test'",
 		"npm --prefix a test",
 		"pnpm -C a test",
 		"case a in b) ;; esac",

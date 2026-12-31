@@ -68,6 +68,8 @@ it("leaves a number that the person, the command or the repository set", async (
 	await none(js, { command: "npx vitest run --no-file-parallelism" });
 	await none({ "package.json": '{ "scripts": { "test": "vitest run --max-workers 1" } }' });
 	await none({ ...js, "tests/vitest.db.config.ts": "export default { test: { fileParallelism: false } };" });
+	await none({ ...js, ".gitignore": ".env", ".env": "VITEST_MAX_WORKERS=1" });
+	await none({ "Cargo.toml": "", Makefile: "export RUST_TEST_THREADS ?= 1" });
 	await none({ "Cargo.toml": "", ".cargo/config.toml": "[build]\njobs = 1" });
 	await none({ "Cargo.toml": "", ".cargo/config.toml": '[env]\nRUST_TEST_THREADS = "1"' });
 	await none({ "Cargo.toml": "", "home/config.toml": "[build]\njobs = 1" });
@@ -77,6 +79,7 @@ it("leaves a number that the person, the command or the repository set", async (
 it("gives Go its number only without flags of its own", { skip: !hasGo() && "no Go here" }, async () => {
 	const { LANE_WORKERS, GOFLAGS } = await given({ "go.mod": "module a" });
 	assert.equal(GOFLAGS, `-p=${LANE_WORKERS}`);
+	assert.equal((await given({ "go.mod": "module a", Makefile: "GOFLAGS ?= -tags=integration" })).GOFLAGS, undefined);
 	assert.equal((await given({ "go.mod": "module a" }, { own: { GOFLAGS: "-mod=mod" } })).GOFLAGS, "-mod=mod");
 });
 

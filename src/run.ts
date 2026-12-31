@@ -1,4 +1,5 @@
 import {
+	arr,
 	bool,
 	type Ctx,
 	described,
@@ -36,7 +37,11 @@ const SETTLE_MS = 2000;
 const OVER_MS = 5000;
 
 /** What the agent's bash answers scripts with. */
-const Ran = obj({ output: str(), truncated: bool(), fullOutputPath: opt(str()), exitCode: int() }, { open: true });
+/** What bash answers, and what the lane has to say about the repository's file or an earlier pass. */
+const Ran = obj(
+	{ output: str(), truncated: bool(), fullOutputPath: opt(str()), exitCode: int(), notes: opt(arr(str())) },
+	{ open: true },
+);
 
 /**
  * `harness`: the session's open harness, which knows where a conversation works. `agentOf`: the name of the subagent a
@@ -113,6 +118,10 @@ export function runTool(
 						await sayOver(ctx, mine);
 						return earlierAnswer(now.earlier);
 					}
+					if (now !== undefined && !(await reuse!.drop(now.print, run.context)))
+						notes.push(
+							"An earlier pass of this command could not be forgotten: if this run fails, use fresh: true next time.",
+						);
 					const limits = env === undefined ? "" : await limitsOf(env, command, folder, run.context);
 					const startedAt = Date.now();
 					const whole = watched(limits + command);
@@ -134,7 +143,7 @@ export function runTool(
 					};
 					return ran.isError || result === undefined
 						? { ...answer, isError: true, ...(result === undefined ? {} : { structuredOutput: result }) }
-						: { ...answer, structuredOutput: result };
+						: { ...answer, structuredOutput: notes.length === 0 ? result : { ...result, notes } };
 				} catch (error) {
 					throw ended === "stopped" ? stoppedByPerson() : ended === "lost" ? lostTurn() : error;
 				} finally {
