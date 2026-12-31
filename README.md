@@ -79,8 +79,9 @@ read for a command whose folder isn't certain (`cd $DIR && …`, two `cd`, `pnpm
   `bash -c "…"`, `xargs`, a terminal that an agent opens. So does a command that can't be read, one with `case`, and any
   command while the server doesn't answer. A session that is moved out of the project leaves its list.
 - Commands that people type themselves are never refused.
-- Another plugin that runs its checks with the agent's `bash` is refused too, and says so. In Swarm, mark a stage with a
-  whole suite as heavy: it then takes the lane.
+- Another plugin that runs its checks with the agent's `bash` is refused too, and says so. A Swarm check that
+  runs a whole suite records nothing then: put the suite in a heavy stage, which takes the lane, and only related tests in
+  the check.
 - An agent without the lane's tool can't run them at all; the refusal tells it to say so.
 
 ## Workers
