@@ -9,6 +9,7 @@ import {
 	int,
 	method,
 	obj,
+	oneOf,
 	opt,
 	Server,
 	SessionId,
@@ -19,6 +20,7 @@ import {
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { lanePlugin } from "./plugin.ts";
+import { DEFAULTS } from "./src/suites.ts";
 
 export { messages } from "./messages.ts";
 
@@ -112,23 +114,33 @@ export const SeatCommand = lanePlugin.remote("seat-command", {
 /** Commands that agents may only run in the lane, each by the words it starts with: "npm test". */
 export const Commands = arr(str({ min: 1, max: 200 }), { max: 50 });
 
-/** A project's heavy commands, none until a person sets some. For the people there; no agent is let in. */
+export const DefaultId = oneOf(...DEFAULTS);
+const Off = arr(DefaultId, { max: DEFAULTS.length });
+
+/**
+ * A project's heavy commands, none until a person sets some, and the defaults a person turned `off` there. For the people
+ * there; no agent is let in.
+ */
 export const HeavyCommands = lanePlugin.remote("heavy-commands", {
-	version: 1,
+	version: 2,
 	params: { project: WorkspaceId },
 	hostAddress: () => Server(),
 	admission: obj({}),
-	state: { commands: Commands },
-	methods: { set: method(obj({ commands: Commands })) },
-	ticks: { edit: { gives: ["set"] } },
+	state: { commands: Commands, off: Off },
+	methods: {
+		set: method(obj({ commands: Commands })),
+		turn: method(obj({ id: DefaultId, on: bool() })),
+	},
+	ticks: { edit: { gives: ["set", "turn"] } },
 });
 
-/** The heavy commands where a session is, for its own worker: those of the nearest project above it. */
+/** What is heavy where a session is, for its own worker: as the nearest project above it says. */
+export const Here = obj({ commands: Commands, off: Off });
 export const HeavyHere = lanePlugin.remote("heavy-here", {
-	version: 1,
+	version: 2,
 	params: { session: SessionId },
 	hostAddress: () => Server(),
 	admission: obj({}),
 	state: {},
-	methods: { now: method(obj({}), Commands) },
+	methods: { now: method(obj({}), Here) },
 });

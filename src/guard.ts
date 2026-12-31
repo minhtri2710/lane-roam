@@ -2,7 +2,7 @@
 import { type Context, reportError, type SessionId, sleep, withCancel } from "@earendil-works/pi-roam/v1";
 import { chord, type HookApi, hook, LiveDoc, type TaskId, ToolTask } from "@earendil-works/pi-roam/v1/worker";
 import { HeavyHere, RUN_TOOL } from "../contract.ts";
-import { heavyIn } from "./shell.ts";
+import { type Heavy, heavyIn } from "./shell.ts";
 
 /** How long a bash call waits for the server to say what is heavy, before it runs. */
 const ASK_MS = 5000;
@@ -31,27 +31,29 @@ async function isLane(task: TaskId, api: HookApi, context: Context): Promise<boo
 	return calls.some(({ taskId, name }) => taskId === task && name === RUN_TOOL);
 }
 
+const NOTHING: Heavy = { commands: [] };
+
 /** This is about order, not safety: where the server doesn't answer, nothing is heavy. */
-async function heavyHere(session: SessionId, context: Context): Promise<readonly string[]> {
+async function heavyHere(session: SessionId, context: Context): Promise<Heavy> {
 	const asking = withCancel(context);
 	try {
 		return await Promise.race([
 			chord(async (ctx) => (await ctx.get(HeavyHere, { session })).now({}, ctx), asking.context),
-			sleep(ASK_MS, asking.context).then(() => []),
+			sleep(ASK_MS, asking.context).then(() => NOTHING),
 		]);
 	} catch (error) {
 		context.abortSignal?.throwIfAborted();
 		reportError("lane: asking which commands are heavy", error, context);
-		return [];
+		return NOTHING;
 	} finally {
 		asking.cancel();
 	}
 }
 
 const inLane = (heavy: string) =>
-	`"${heavy}" is a heavy command in this project, so it didn't run. Run the whole command with ${RUN_TOOL}, which takes ` +
+	`"${heavy}" is a heavy command here, so it didn't run. Run the whole command with ${RUN_TOOL}, which takes ` +
 	"turns with the other agents on this machine.";
 
 const noLane = (heavy: string) =>
-	`"${heavy}" is a heavy command in this project: it runs only with ${RUN_TOOL}, which you don't have, so it didn't run. ` +
+	`"${heavy}" is a heavy command here: it runs only with ${RUN_TOOL}, which you don't have, so it didn't run. ` +
 	"Say so to whoever gave you this work.";

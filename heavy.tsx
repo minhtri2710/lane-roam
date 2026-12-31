@@ -1,8 +1,12 @@
 import { Button, Field, Stack, Text, TextArea } from "@earendil-works/elanor-react";
-import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { Context, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import {
 	ErrorLine,
+	RowHeading,
+	RowList,
+	RowNote,
+	SwitchRow,
 	type ThingSettingsProps,
 	useAction,
 	useHeld,
@@ -12,9 +16,10 @@ import {
 import { useState } from "react";
 import { HeavyCommands } from "./contract.ts";
 import { messages } from "./messages.ts";
+import { DEFAULTS, type Default } from "./src/suites.ts";
 
 const INFO = ["info"] as const;
-const COMMANDS = ["commands"] as const;
+const COMMANDS = ["commands", "off"] as const;
 
 /** A project's heavy commands, in the heavy lane's settings there; nothing at any other place. */
 export function HeavySetting({ workspace }: ThingSettingsProps) {
@@ -36,8 +41,26 @@ export function Heavy({ project }: { readonly project: WorkspaceId }) {
 	/** What the person typed and has not saved. */
 	const [draft, setDraft] = useState<string>();
 	if (hold.kind !== "ready") return null;
-	const kept = hold.held.data.commands.join("\n");
-	if (edit === undefined) return kept === "" ? null : <Text>{`${t("heavy")}: ${kept.replaceAll("\n", ", ")}`}</Text>;
+	const { commands, off } = hold.held.data;
+	const kept = commands.join("\n");
+	const defaults = (
+		<>
+			<RowHeading>{t("defaults")}</RowHeading>
+			<RowList>
+				{DEFAULTS.map((id) => (
+					<DefaultRow edit={edit} id={id} key={id} on={!off.includes(id)} />
+				))}
+			</RowList>
+			<RowNote>{t("defaultsNote")}</RowNote>
+		</>
+	);
+	if (edit === undefined)
+		return (
+			<Stack align="stretch" gap="xSmall">
+				{defaults}
+				{kept === "" ? null : <Text>{`${t("heavy")}: ${kept.replaceAll("\n", ", ")}`}</Text>}
+			</Stack>
+		);
 	const save = async () => {
 		if (draft === undefined) return;
 		const saved = await action.run(async (ctx) => {
@@ -48,6 +71,7 @@ export function Heavy({ project }: { readonly project: WorkspaceId }) {
 	};
 	return (
 		<Stack align="stretch" gap="xSmall">
+			{defaults}
 			<Field.Root>
 				<Field.Label>{t("heavy")}</Field.Label>
 				<TextArea onChange={(event) => setDraft(event.target.value)} rows={4} value={draft ?? kept} />
@@ -60,5 +84,29 @@ export function Heavy({ project }: { readonly project: WorkspaceId }) {
 				</Button>
 			)}
 		</Stack>
+	);
+}
+
+type Edit = NonNullable<Parameters<typeof useAction>[0]> & {
+	readonly turn: (args: { id: Default; on: boolean }, ctx: Context) => Promise<unknown>;
+};
+
+function DefaultRow({ id, on, edit }: { readonly id: Default; readonly on: boolean; readonly edit: Edit | undefined }) {
+	const { t } = useMessages(messages);
+	const action = useAction(edit);
+	return (
+		<>
+			<SwitchRow
+				checked={on}
+				disabled={action.pending}
+				label={t("defaultOf", id)}
+				onChange={edit && ((to) => void action.run((ctx) => edit.turn({ id, on: to }, ctx)))}
+			/>
+			{action.error === undefined ? null : (
+				<li>
+					<ErrorLine text={action.error} />
+				</li>
+			)}
+		</>
 	);
 }

@@ -1,4 +1,16 @@
 import { lanePlugin } from "./plugin.ts";
+import type { Default } from "./src/suites.ts";
+
+const DEFAULT_TITLES: Readonly<Record<Default, string>> = {
+	vitest: "Vitest",
+	playwright: "Playwright",
+	jest: "Jest",
+	"package-test": "npm, pnpm and yarn test",
+	"cargo-test": "cargo test",
+	"cargo-build": "cargo build",
+	"cargo-clippy": "cargo clippy",
+	"go-test": "go test ./...",
+};
 
 export const messages = lanePlugin.messages({
 	en: {
@@ -9,7 +21,10 @@ export const messages = lanePlugin.messages({
 		heavy: "Heavy commands of this project",
 		heavyNote:
 			"One per line, by the words it starts with: npm test. Agents here can't run them with bash, only in the heavy " +
-			"lane. Only people change this list.",
+			"lane. A command that also names a file or a filter still runs with bash. Only people change this list.",
+		defaults: "Kept for the lane in every project",
+		defaultsNote: "Only runs of a whole suite or build. Off: agents here may run them with bash.",
+		defaultOf: (id: Default) => DEFAULT_TITLES[id],
 		heavySave: "Save",
 		lane: "Heavy lane",
 		laneOn: (machine: string) => `Heavy lane on ${machine}`,

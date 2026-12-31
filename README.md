@@ -20,16 +20,33 @@ session. You see the command only if you may read the session; other sessions sh
 
 A place's Settings, under Agent tools, switches the tool off there.
 
-### Heavy commands of a project
+### Heavy commands
 
-A project's Settings, under Agent tools, Heavy lane, take a list of heavy commands, one per line: `npm test`,
-`cargo test`. Agents and subagents in the project can't run them with `bash`: the call is refused and says to use the
-lane. The list is empty until a person fills it, and then nothing is refused. Editors of the project change it, others
-there see it; agents can neither read nor change it, whatever their role. Of nested projects the nearest one counts.
+Agents and subagents can't run a heavy command with `bash`: the call is refused and says to use the lane. From the start
+that holds for whole runs of these, in every project and outside of one:
 
-- An entry is the words a command starts with. `npm test` also stands for `npm test -- one.test.ts`, but not for
-  `npm run test`: name that too if you use it. Leave out `cd`, variables, `timeout`, quotes and signs like `&&`: an
-  entry with them would match nothing and is not saved.
+| Default | Held for the lane | Still runs with `bash` |
+| --- | --- | --- |
+| Vitest | `vitest`, `npx vitest run --coverage` | a file, `-t`, `--changed`, `--project`, `related`, `--watch` |
+| Playwright | `npx playwright test`, `… --workers=2` | a file, `-g`, `--project`, `--last-failed`, `--ui` |
+| Jest | `jest`, `npx jest --ci` | a file, `-t`, `--onlyChanged`, `--watch` |
+| npm, pnpm and yarn test | `npm test`, `npm run test`, `pnpm -r test` | `npm test -- one.test.ts`, `--filter web`, `-w web`, `test:unit` |
+| cargo test | `cargo test`, `cargo test --workspace` | `-p one`, a name, `--test api`, `--lib` |
+| cargo build | `cargo build`, `cargo build --release` | `-p one`, `--bin one`, `cargo check` |
+| cargo clippy | `cargo clippy --all-targets` | `-p one` |
+| go test ./... | `go test ./...`, `go test -race ./...` | `go test ./one/...`, `-run`, `-short` |
+
+A word after the command that the plugin doesn't know lets it run with `bash`: it may choose a part. `cd one && npm test`
+counts as a whole run, of what is in that folder.
+
+A project's Settings, under Agent tools, Heavy lane, turn each default off there, and take a list of more heavy commands,
+one per line: `npm run build`, `pnpm verify`. Editors of the project change them, others there see them; agents can
+neither read nor change them, whatever their role. Of nested projects the nearest one counts.
+
+- An entry is the words a command starts with, however npm and the like spell it: `npm test` also stands for
+  `npm run test`. After a command of the tools above, or a script of npm, pnpm or yarn, a file or a filter still makes
+  it a part, which runs with `bash`; of any other command every call counts. Leave out `cd`, variables, `timeout`,
+  quotes and signs like `&&`: an entry with them would match nothing and is not saved.
 - It is found in each part of a chain, a subshell or `$(…)`, also after `cd … &&`, variables, `env`, `timeout`,
   `caffeinate`, `nice`, `time`, `nohup`, `exec` and `command`. A command that only names it, as `rg "npm test"` or
   `git commit -m "npm test"`, runs.

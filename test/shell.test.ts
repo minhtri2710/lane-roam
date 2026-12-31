@@ -2,9 +2,11 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { canBeHeavy, commandsOf, heavyIn } from "../src/shell.ts";
+import { DEFAULTS, type Default } from "../src/suites.ts";
 import { watched } from "../src/watched.ts";
 
-const HEAVY = ["npm test", "cargo test", "npm run build"];
+const HEAVY = { commands: ["npm test", "cargo test", "npm run build"] };
+const DEFAULT = { commands: [], off: [] };
 
 it("finds a heavy command wherever bash would run it", () => {
 	for (const text of [
@@ -46,7 +48,7 @@ it("finds a heavy command wherever bash would run it", () => {
 		watched("npm test"),
 	])
 		assert.ok(heavyIn(text, HEAVY), text);
-	assert.equal(heavyIn("cd a && cargo test -p b", HEAVY), "cargo test");
+	assert.equal(heavyIn("cd a && cargo test --release", HEAVY), "cargo test");
 });
 
 it("lets pass what only names one, another command, and what it can't read", () => {
@@ -63,7 +65,7 @@ it("lets pass what only names one, another command, and what it can't read", () 
 		"cat <<-EOF\n\tnpm test\n\tEOF\nls",
 		"cat <<< 'npm test'",
 		"npm tests",
-		"npm run test",
+		"npm run tests",
 		"npm install && npm run lint",
 		"npm $what",
 		"command -v npm test",
@@ -83,7 +85,7 @@ it("lets pass what only names one, another command, and what it can't read", () 
 		"",
 	])
 		assert.equal(heavyIn(text, HEAVY), undefined, text);
-	assert.equal(heavyIn("npm test", []), undefined);
+	assert.equal(heavyIn("npm test", { commands: [] }), undefined);
 });
 
 it("reads any text without failing", () => {
@@ -119,7 +121,86 @@ it("reads any text without failing", () => {
 });
 
 it("tells an entry that could match nothing", () => {
-	for (const entry of HEAVY) assert.equal(canBeHeavy(entry), true, entry);
+	for (const entry of HEAVY.commands) assert.equal(canBeHeavy(entry), true, entry);
 	for (const entry of ["CI=1 npm test", "timeout 60 npm test", "cd app && npm test", '"npm test"', "npm test | tail"])
 		assert.equal(canBeHeavy(entry), false, entry);
+});
+
+/** Per default: the runs it holds back, and those of a part, or of something else, that stay in bash. */
+const RUNS: Readonly<Record<Default, readonly [whole: readonly string[], part: readonly string[]]>> = {
+	vitest: [
+		["vitest", "npx vitest run", "pnpm vitest run --coverage", "pnpm exec vitest --config a.ts", "yarn vitest --run"],
+		[
+			"npx vitest run src/a.test.ts",
+			"pnpm vitest --changed",
+			"vitest run -t name",
+			"vitest run --project web",
+			"vitest related a.ts",
+			"vitest --watch",
+			"vitest run $FILES",
+			"npx -p other vitest",
+			"pnpm --filter web exec vitest run",
+		],
+	],
+	playwright: [
+		["npx playwright test", "pnpm exec playwright test --workers=2", "playwright test -j 4 --reporter list"],
+		[
+			"npx playwright test e2e/a.spec.ts",
+			"npx playwright test -g name",
+			"npx playwright test --project=web",
+			"npx playwright test --last-failed",
+			"npx playwright test --ui",
+			"npx playwright install",
+		],
+	],
+	jest: [
+		["jest", "npx jest --ci -w 2", "node_modules/.bin/jest --runInBand"],
+		["jest a.test.js", "npx jest -t name", "jest --onlyChanged", "jest --watch", "jest --findRelatedTests a.js"],
+	],
+	"package-test": [
+		["npm test", "npm run -s test", "pnpm test", "pnpm -r test", "yarn test --coverage", "npm t -- --watch=false"],
+		[
+			"npm test -- one.test.ts",
+			"npm test one.test.ts",
+			"npm test -- --grep name",
+			"pnpm --filter web test",
+			"npm test -w web",
+			"npm -w web test",
+			"npm run test:unit",
+			"yarn workspace web test",
+			"pnpm install",
+		],
+	],
+	"cargo-test": [
+		["cargo test", "cargo +nightly t --workspace", "cargo test --release -j4 -- --nocapture"],
+		["cargo test -p a", "cargo test name", "cargo test --test api", "cargo test -- name", "cargo test --lib"],
+	],
+	"cargo-build": [
+		["cargo build", "cargo b --release"],
+		["cargo build -p a", "cargo check", "cargo build --bin a"],
+	],
+	"cargo-clippy": [["cargo clippy --all-targets -- -D warnings"], ["cargo clippy -p a", "cargo fmt"]],
+	"go-test": [
+		["go test ./...", "go test -race -count=1 ./...", "go test ./... -timeout 5m"],
+		["go test ./internal/...", "go test", "go test -run Name ./...", "go test -short ./...", "go vet ./..."],
+	],
+};
+
+it("knows a whole run of each default from a part of one", () => {
+	for (const id of DEFAULTS) {
+		const [whole, part] = RUNS[id];
+		for (const text of whole) {
+			assert.ok(heavyIn(text, DEFAULT), text);
+			assert.equal(heavyIn(text, { commands: [], off: [id] }), undefined, `${text}, turned off`);
+		}
+		for (const text of part) assert.equal(heavyIn(text, DEFAULT), undefined, text);
+	}
+});
+
+it("lets a part of a command that a person named pass, and holds back all of another's", () => {
+	const named = { commands: ["npm test", "pnpm verify", "cargo test -p big", "sh ci.sh"], off: [...DEFAULTS] };
+	for (const text of ["npm run test", "pnpm run verify", "cargo test -p big --release", "sh ci.sh HEAD"])
+		assert.ok(heavyIn(text, named), text);
+	for (const text of ["npm test -- a.test.ts", "pnpm verify src/a.ts", "cargo test -p big name", "cargo test"])
+		assert.equal(heavyIn(text, named), undefined, text);
 });

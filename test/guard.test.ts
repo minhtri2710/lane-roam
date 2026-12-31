@@ -113,7 +113,7 @@ const set = (who: PagePerson, commands: string[], at = project) =>
 		await edit.set({ commands }, ctx);
 	});
 
-it("holds nothing back until a person names a command", async () => {
+it("holds no other command back until a person names it", async () => {
 	assert.match(await script(`return ${bash("echo heavy >> log; echo out")}`), /ran out/);
 	assert.equal(log(), "heavy\n");
 });
@@ -124,6 +124,29 @@ it("doesn't run a heavy command with bash, says which tool does, and runs the ot
 		assert.match(await script(`return ${bash(command)}`), new RegExp(`blocked.*echo heavy.*${RUN_TOOL}`), command);
 	assert.equal(log(), "");
 	assert.match(await script(`return ${bash("echo 'echo heavy'; echo light")}`), /ran echo heavy/);
+});
+
+it("holds a whole suite back from the start, until a person turns that default off; no agent can", async () => {
+	writeFileSync(join(dir, "package.json"), '{ "scripts": { "test": "echo suite >> log; echo" } }');
+	const whole = () => script(`return ${bash("npm test")}`);
+	assert.match(await whole(), new RegExp(`blocked.*npm test.*${RUN_TOOL}`));
+	assert.match(await script(`return ${bash("npm test -- one.test.ts")}`), /ran .*one\.test\.ts/s);
+	assert.equal(log(), "suite\n");
+	const turn = (on: boolean) =>
+		as(owner, async (ctx) =>
+			withTicks(await ctx.get(HeavyCommands, { project }), "edit")!.turn({ id: "package-test", on }, ctx),
+		);
+	const viewer = await person(server, { name: "Val", in: [project], role: "viewer" }, context);
+	await as(viewer, async (ctx) =>
+		assert.equal(withTicks(await ctx.get(HeavyCommands, { project }), "edit"), undefined),
+	);
+	const agent = { kind: "agent", session: h!.session } as unknown as PiRoamPrincipal;
+	await refused(as(agent, (ctx) => ctx.get(HeavyCommands, { project }) as never));
+	assert.match(await whole(), /blocked/);
+	await turn(false);
+	assert.match(await whole(), /ran /);
+	await turn(true);
+	assert.match(await whole(), /blocked/);
 });
 
 it("lets the lane run it, and no bash call beside that one", async () => {
@@ -172,6 +195,9 @@ it("lets only people who may edit the project set them, and no agent", async () 
 	await refused(as(other, (ctx) => ctx.get(HeavyHere, { session }) as never));
 	const editor = await person(server, { name: "Ed", in: [project] }, context);
 	await set(editor, ["echo heavy", "echo big"]);
+	await as(editor, async (ctx) =>
+		withTicks(await ctx.get(HeavyCommands, { project }), "edit")!.turn({ id: "jest", on: false }, ctx),
+	);
 	await assert.rejects(set(editor, ["cd app && echo big"]), /would match nothing/);
 });
 
@@ -196,6 +222,7 @@ it("keeps them over a restart of Pi, and forgets them when emptied", async () =>
 	server = await server.restart(context);
 	const now = () => as(owner, async (ctx) => (await ctx.get(HeavyCommands, { project })).commands.value);
 	assert.deepEqual(await now(), ["echo heavy", "echo big"]);
+	assert.deepEqual(await as(owner, async (ctx) => (await ctx.get(HeavyCommands, { project })).off.value), ["jest"]);
 	await set(owner, []);
 	assert.deepEqual(await now(), []);
 });

@@ -36,10 +36,22 @@ it("lets an editor set the commands, and saves nothing before Save", async () =>
 	assert.equal(field.value, "npm test\ncargo test");
 });
 
+it("lets an editor turn a default off and on", async () => {
+	const at = await componentPage({ as: "editor" });
+	at.render(<Heavy project={await madeProject(at)} />);
+	const suite = () => at.screen.findByRole("switch", { name: "Vitest" });
+	assert.equal((await suite()).getAttribute("aria-checked"), "true");
+	for (const on of ["false", "true"]) {
+		await at.user.click(await suite());
+		await waitFor(async () => assert.equal((await suite()).getAttribute("aria-checked"), on));
+	}
+});
+
 it("only shows them to a viewer", async () => {
 	const at = await componentPage({ as: "viewer" });
 	at.render(<Heavy project={await madeProject(at)} />);
 	await at.loaded();
+	assert.equal((await at.screen.findByRole("switch", { name: "Vitest" })).hasAttribute("data-disabled"), true);
 	assert.equal(at.screen.queryByLabelText(LABEL), null);
 	assert.equal(at.screen.queryByRole("button", { name: "Save" }), null);
 });

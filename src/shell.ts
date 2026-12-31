@@ -1,3 +1,5 @@
+import { type Default, defaultOf, isRunOf, nameOf } from "./suites.ts";
+
 /** Thrown inside where a command is not understood: it then counts as no heavy one. */
 class Unread extends Error {}
 
@@ -256,7 +258,6 @@ const RUNNERS: ReadonlyMap<string, { readonly takes?: readonly string[]; readonl
 	["exec", { takes: ["-a"] }],
 	["command", {}],
 ]);
-const nameOf = (word: string | undefined) => word?.slice(word.lastIndexOf("/") + 1) ?? "";
 
 /** A command without what only sets it up: variables, `env`, `timeout 60`, `caffeinate -i` and the like. */
 function bare(words: readonly string[]): readonly string[] {
@@ -275,17 +276,20 @@ function bare(words: readonly string[]): readonly string[] {
 	}
 }
 
-/** The one of `heavy` that bash would run for `text`: a command that starts with its words. */
-export function heavyIn(text: string, heavy: readonly string[]): string | undefined {
+/** What is heavy where a session is: the commands named there, and the defaults but for those turned off. */
+export interface Heavy {
+	readonly commands: readonly string[];
+	/** Undefined: no defaults. */
+	readonly off?: readonly Default[];
+}
+
+/** The heavy command that bash would run for `text`: an entry of `commands`, or the words of a default. */
+export function heavyIn(text: string, { commands, off }: Heavy): string | undefined {
 	const run = (commandsOf(text) ?? []).map(bare).filter(([first]) => first !== undefined && !NO_COMMAND.has(first));
-	return heavy.find((each) => {
-		const [name, ...rest] = each.split(/\s+/);
-		return run.some(
-			([first, ...after]) =>
-				(first === name || nameOf(first) === name) && rest.every((word, index) => word === after[index]),
-		);
-	});
+	const named = commands.find((each) => run.some((words) => isRunOf(each.split(/\s+/), words)));
+	if (named !== undefined || off === undefined) return named;
+	return run.map(defaultOf).find((found) => found !== undefined && !off.includes(found.id))?.name;
 }
 
 /** Whether `command` can be listed as heavy: the words of one command, without what only sets it up. */
-export const canBeHeavy = (command: string) => heavyIn(command, [command]) !== undefined;
+export const canBeHeavy = (command: string) => heavyIn(command, { commands: [command] }) !== undefined;

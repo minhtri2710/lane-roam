@@ -2,8 +2,10 @@
 
 ## [Unreleased]
 
-- Added: a project's heavy commands. People list them in its settings; agents can't run them with `bash` there and are
-  told to use the lane. The list is empty at first, so nothing changes until then.
+- Added: agents can't run whole suites and builds of Vitest, Playwright, Jest, npm, pnpm and yarn test, Cargo and Go with
+  `bash`, and are told to use the lane. A run of one file, a filter or a package still passes. People turn each of these
+  off in a project's settings.
+- Added: a project's heavy commands. People list more of them in its settings.
 - Fixed: on another machine a command could start beside one whose worker was killed, whose link was lost, or that was
   stopped or ran out of time without the machine hearing of it. The next one now waits 45 seconds unless the command's
   exit code arrived.
