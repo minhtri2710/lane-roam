@@ -31,9 +31,9 @@ export function reuseOf(
 	const shown = shownCommand(command).trim();
 	const bare = shown.replace(/[ \t]+/g, " ");
 	if (!repo.reuse.includes(bare)) return undefined;
-	/** The command, wherever `folder` is named from. */
+	/** The command, by whatever path or link `folder` is named. */
 	const taskOf = async (context: Context) => {
-		const at = await env.absolutePath(folder, context);
+		const at = await env.canonicalPath(folder, context);
 		if (!at.ok) throw new Error(at.error.message);
 		return createHash("sha256")
 			.update(JSON.stringify([machine, at.value, bare]))

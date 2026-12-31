@@ -34,6 +34,7 @@ it("takes the full run and the heavy commands, and says why it takes nothing", (
 			"npx vitest run -u",
 			"npm run rebuildAll",
 			"npm run dbMigrate",
+			"npm run db:migration",
 		].map((each) => [JSON.stringify({ reuse: [each] }), /run for what it does/] as const),
 		...["/tmp/out", "../out", ".", "node_modules", ".env", "app/.env.local", "web/node_modules"].map(
 			(each) => [JSON.stringify({ writes: [each] }), /only a folder of output/] as const,
@@ -84,6 +85,9 @@ it("knows the folder of a command only where all of it runs there", () => {
 		"(cd a && npm run build) && npm test",
 		"x=$(cd a && pwd); npm test",
 		"cd a | cat; npm test",
+		"cd a 2>&1 | cat; npm test",
+		"eval 'cd a && npm test'",
+		"bash -ce 'cd a && npm test'",
 		"cd a && true & npm test",
 		"env -C a npm test",
 		"make -C a test",

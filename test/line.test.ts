@@ -1,7 +1,16 @@
 // One session's agent and its subagents in the lane: the order, what a run answers, and that every end frees it.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+	copyFileSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, it } from "node:test";
@@ -231,6 +240,12 @@ it("lets a pass count again only for a command the repository names, while nothi
 	await runsNow("a failing one that can't be told apart");
 	rmSync(join(repo, "inner"), { recursive: true });
 	await runsNow("again after that failure");
+	writeFileSync(join(gate, "outside"), "true");
+	await runsNow("one that passes");
+	writeFileSync(join(gate, "outside"), "exit 1");
+	symlinkSync(repo, join(dir, "link"));
+	await runsNow("a failing one by a link", { command: "cd link && sh suite.sh", fresh: true });
+	await runsNow("again by the folder itself");
 	inRepo("how", "echo x >> a.ts");
 	assert.match(await runsNow("one that changes the code"), /won't count again: files changed while it ran/);
 	await runsNow("again after that");

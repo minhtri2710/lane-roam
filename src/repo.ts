@@ -33,7 +33,7 @@ export const SILENT: Repo = { commands: [], reuse: [], writes: [] };
 
 /** Words of commands that are run for what they do, not for their answer. */
 const DOES =
-	/(^|[^a-z])((pre|post|re|un)?(build|deploy|release|publish|migrate|install|seed|reset|clean)|ci|gate|push|add|drop|start|serve|dev|fix|update|u)(?![a-z])/i;
+	/(^|[^a-z])((pre|post|re|un)?(build|deploy|release|publish|migrate|install|seed|reset|clean)|ci|gate|push|add|drop|start|serve|dev|fix|update|u)(?![a-z])|(^|[\s:-])migrations?(?![a-z/])/i;
 const does = (command: string) => DOES.test(command.replace(/([a-z\d])([A-Z])/g, "$1 $2"));
 /** A folder below the root that may hold only output. */
 const isOutput = (path: string) =>
