@@ -151,6 +151,9 @@ export const Pass = obj({ at: EpochMs, seconds: int() });
 /** One, or none. */
 export const Kept = arr(Pass, { max: 1 });
 
+/** `task`: which command in which folder and on which machine; `key`: what it runs on. */
+export const PassOf = obj({ task: PassKey, key: PassKey });
+
 /** The commands that passed, by what they ran on, for a session's own worker. */
 export const Passed = lanePlugin.remote("passed", {
 	version: 1,
@@ -159,8 +162,8 @@ export const Passed = lanePlugin.remote("passed", {
 	admission: obj({}),
 	state: {},
 	methods: {
-		find: method(obj({ key: PassKey }), Kept),
-		keep: method(obj({ key: PassKey, pass: Pass })),
-		drop: method(obj({ key: PassKey })),
+		find: method(PassOf, Kept),
+		keep: method(obj({ task: PassKey, key: PassKey, pass: Pass })),
+		drop: method(obj({ task: PassKey })),
 	},
 });

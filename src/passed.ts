@@ -1,4 +1,5 @@
-// Which commands passed and on what, by a digest that says nothing else (`fingerprint.ts`). Only that, never an output, and
+// Of each command, by a digest of it, its folder and machine, the last run if it passed, and on what, by a digest that says
+// nothing else (`fingerprint.ts`). Only that, never an output, and
 // in the memory of the server only: a start of Pi forgets them.
 import {
 	type Admit,
@@ -12,7 +13,7 @@ import {
 	obj,
 	type PiRoamPrincipal,
 } from "@earendil-works/pi-roam/v1";
-import { Kept, Pass, Passed, PassKey } from "../contract.ts";
+import { Kept, Pass, Passed, PassKey, PassOf } from "../contract.ts";
 import { lanePlugin } from "../plugin.ts";
 
 /** A pass counts no longer than this: what no digest shows, as the day, changes too. */
@@ -21,16 +22,16 @@ const MOST = 200;
 
 const Passes = lanePlugin.document("passes", {
 	version: 1,
-	schema: obj({ passes: map(Pass) }),
+	schema: obj({ passes: map(obj({ key: PassKey, pass: Pass })) }),
 	initial: () => ({ passes: {} }),
 });
 const Store = lanePlugin.local("passes-kept", {
 	version: 1,
 	params: {},
 	members: {
-		find: method(obj({ key: PassKey }), Kept),
-		keep: method(obj({ key: PassKey, pass: Pass })),
-		drop: method(obj({ key: PassKey })),
+		find: method(PassOf, Kept),
+		keep: method(obj({ task: PassKey, key: PassKey, pass: Pass })),
+		drop: method(obj({ task: PassKey })),
 	},
 });
 
@@ -46,22 +47,22 @@ export function servePassed(host: FacetHost<PiRoamPrincipal>): void {
 		const document = self.document(Passes);
 		const counts = ({ at }: { readonly at: number }) => epochNow() - at < COUNTS_MS;
 		return {
-			find: async ({ key }) => {
-				const pass = document.value.passes[key];
-				return pass !== undefined && counts(pass) ? [pass] : [];
+			find: async ({ task, key }) => {
+				const last = document.value.passes[task];
+				return last !== undefined && last.key === key && counts(last.pass) ? [last.pass] : [];
 			},
-			keep: ({ key, pass }, ctx) =>
+			keep: ({ task, key, pass }, ctx) =>
 				self.tx(async (tx) => {
 					const { passes } = await tx.draft(document);
-					passes[key] = pass;
-					const old = Object.entries(passes).sort(([, one], [, other]) => other.at - one.at);
-					for (const [at, [each, { at: when }]] of old.entries())
-						if (at >= MOST || !counts({ at: when })) delete passes[each];
+					passes[task] = { key, pass };
+					const old = Object.entries(passes).sort(([, one], [, other]) => other.pass.at - one.pass.at);
+					for (const [at, [each, last]] of old.entries())
+						if (at >= MOST || !counts(last.pass)) delete passes[each];
 					return null;
 				}, ctx),
-			drop: ({ key }, ctx) =>
+			drop: ({ task }, ctx) =>
 				self.tx(async (tx) => {
-					delete (await tx.draft(document)).passes[key];
+					delete (await tx.draft(document)).passes[task];
 					return null;
 				}, ctx),
 		};

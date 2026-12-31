@@ -1,4 +1,6 @@
 // A command that a repository lets count again: it doesn't run a second time while nothing it depends on changed.
+
+import { createHash } from "node:crypto";
 import { type Context, epochNow, reportError, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { chord, type ExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
@@ -15,8 +17,8 @@ interface Look {
 
 export interface Reuse {
 	look(context: Context): Promise<Look>;
-	/** Forgets the pass on `print`, before a run that may not pass. Whether it is gone. */
-	drop(print: Print, context: Context): Promise<boolean>;
+	/** Forgets the command's pass, on whatever it ran, before a run that may not pass. Whether it is gone. */
+	drop(context: Context): Promise<boolean>;
 	/** Keeps a pass that began on `before` and ended now; why it can't count, if so. */
 	keep(before: Print, startedAt: number, context: Context): Promise<string | undefined>;
 }
@@ -29,6 +31,14 @@ export function reuseOf(
 	const shown = shownCommand(command).trim();
 	const bare = shown.replace(/[ \t]+/g, " ");
 	if (!repo.reuse.includes(bare)) return undefined;
+	/** The command, wherever `folder` is named from. */
+	const taskOf = async (context: Context) => {
+		const at = await env.absolutePath(folder, context);
+		if (!at.ok) throw new Error(at.error.message);
+		return createHash("sha256")
+			.update(JSON.stringify([machine, at.value, bare]))
+			.digest("hex");
+	};
 	const take = (context: Context) => fingerprint(env, folder, JSON.stringify([machine, bare]), repo.writes, context);
 	/** Without it the command just runs, and its pass counts for nothing. */
 	const orElse = async <A>(act: Promise<A>, otherwise: A, context: Context) => {
@@ -44,8 +54,9 @@ export function reuseOf(
 	const look = async (context: Context): Promise<Look> => {
 		const print = await take(context);
 		if (!("key" in print)) return { print };
+		const task = await taskOf(context);
 		const [pass] = await chord(
-			async (ctx) => (await ctx.get(Passed, { session })).find({ key: print.key }, ctx),
+			async (ctx) => (await ctx.get(Passed, { session })).find({ task, key: print.key }, ctx),
 			context,
 		);
 		return pass === undefined ? { print } : { print, earlier: earlierOf(bare, pass) };
@@ -54,18 +65,22 @@ export function reuseOf(
 		const after = await take(context);
 		if (!("key" in after)) return after.why;
 		if (!same(before, after)) return "files changed while it ran";
+		const task = await taskOf(context);
 		const at = epochNow();
 		const pass = { at, seconds: Math.round((at - startedAt) / 1000) };
-		await chord(async (ctx) => (await ctx.get(Passed, { session })).keep({ key: after.key, pass }, ctx), context);
+		await chord(
+			async (ctx) => (await ctx.get(Passed, { session })).keep({ task, key: after.key, pass }, ctx),
+			context,
+		);
 		return undefined;
 	};
-	const drop = async (print: Print, context: Context) => {
-		if ("key" in print)
-			await chord(async (ctx) => (await ctx.get(Passed, { session })).drop({ key: print.key }, ctx), context);
+	const drop = async (context: Context) => {
+		const task = await taskOf(context);
+		await chord(async (ctx) => (await ctx.get(Passed, { session })).drop({ task }, ctx), context);
 		return true;
 	};
 	return {
-		drop: (print, context) => orElse(drop(print, context), false, context),
+		drop: (context) => orElse(drop(context), false, context),
 		look: (context) => orElse(look(context), { print: { why: failed } }, context),
 		keep: (before, startedAt, context) =>
 			orElse<string | undefined>(keep(before, startedAt, context), failed, context),

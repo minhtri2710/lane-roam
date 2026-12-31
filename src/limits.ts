@@ -33,8 +33,7 @@ const TOOLS = `top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 unset_in_repo() {
 	git -C "$top" grep -qiIE --untracked "$1" -- . ':!*.md' ':!*-lock.*' ':!*.lock' 2>/dev/null
 	[ $? -eq 1 ] || return 1
-	! git -C "$top" ls-files -o -i --exclude-standard --directory | grep -E '(^|/)([.]env|vite)[^/]*$' |
-		while IFS= read -r file; do grep -iE "$1" "$top/$file"; done | grep -q .
+	! git -C "$top" ls-files -z -o -i --exclude-standard -- ':(glob)**/.env*' ':(glob)**/.env*/**' ':(glob)**/vite*' ':(exclude,glob)**/node_modules/**' | (cd "$top" && xargs -0 grep -siE "$1" /dev/null) | grep -q .
 }
 if { [ -f package.json ] || [ -f "$top/package.json" ]; } && unset_in_repo '${VITEST_SET}'; then echo vitest; fi
 if { [ -f Cargo.toml ] || [ -f "$top/Cargo.toml" ]; } && unset_in_repo 'RUST_TEST_THREADS|CARGO_BUILD_JOBS'; then

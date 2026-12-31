@@ -69,6 +69,7 @@ it("leaves a number that the person, the command or the repository set", async (
 	await none({ "package.json": '{ "scripts": { "test": "vitest run --max-workers 1" } }' });
 	await none({ ...js, "tests/vitest.db.config.ts": "export default { test: { fileParallelism: false } };" });
 	await none({ ...js, ".gitignore": ".env", ".env": "VITEST_MAX_WORKERS=1" });
+	await none({ ...js, ".gitignore": "config/", 'config/a "é"/.env': "VITEST_MAX_WORKERS=1" });
 	await none({ "Cargo.toml": "", Makefile: "export RUST_TEST_THREADS ?= 1" });
 	await none({ "Cargo.toml": "", ".cargo/config.toml": "[build]\njobs = 1" });
 	await none({ "Cargo.toml": "", ".cargo/config.toml": '[env]\nRUST_TEST_THREADS = "1"' });

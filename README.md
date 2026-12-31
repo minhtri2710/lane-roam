@@ -144,7 +144,7 @@ is an earlier result, when it passed, and that `fresh: true` runs it anyway. All
 - inode, size and times of every ignored file (`.env`, `node_modules`) and of what links lead to outside the repository
 - all environment variables but the shell's own; versions of Node, npm, Rust and Go where the project uses them; path,
   size and times of the usual programs (`node`, `pnpm`, `cargo`, `python3`, …)
-- git's settings and tags, and what tools read outside the repository: `node_modules`, `package.json`, `tsconfig*.json`,
+- git's settings, but those of branches and remotes, its tags, and what tools read outside the repository: `node_modules`, `package.json`, `tsconfig*.json`,
   `.npmrc`, `.cargo/config*` and the like in the folders above, `.npmrc` and Cargo's settings in the home folder
 
 Anything else outside, as a settings file of another tool in the home folder, is the repository's to rule out.
@@ -154,8 +154,8 @@ a cache into the repository never counts again. Files that git tracks count ther
 
 A command always runs when it failed, was cut off, or files changed while it ran, also if they were changed back; after a
 day, or a start of Pi; and where not everything can be read, there is a submodule or another repository inside, or it takes
-over a minute. A run that fails also ends an earlier pass on the same
-code. The answer says in `notes` why a pass won't count. Commands with `build`, `ci`, `gate`, `deploy`, `migrate` and the
+over a minute. Only the last run of a command in a folder counts,
+whatever it ran on. The answer says in `notes` why a pass won't count. Commands with `build`, `ci`, `gate`, `deploy`, `migrate` and the
 like in them can't be named; a script that hides such a thing behind another name is the repository's to leave out.
 
 Kept are a digest, the time and the seconds, in the server's memory: no output, name or value.

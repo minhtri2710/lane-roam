@@ -45,6 +45,15 @@ it("takes the full run and the heavy commands, and says why it takes nothing", (
 	}
 });
 
+it("keeps the heavy commands of a file whose reuse is wrong", () => {
+	const { commands, reuse, problem } = repoOf(
+		'{ "heavy": ["pnpm e2e"], "reuse": ["npm run test:unit", "npm run build"] }',
+	);
+	assert.deepEqual([commands, reuse], [["pnpm e2e"], []]);
+	assert.match(problem ?? "", /nothing is reused/);
+	assert.equal(repoOf('{ "reuse": ["npm run test:builder", "npx vitest run src/migrations"] }').problem, undefined);
+});
+
 it("reads the nearest file up to the repository's root, and none above it", async () => {
 	const env = new NodeExecutionEnv({ cwd: dir });
 	const say = (folder: string, command: string) => {
@@ -66,6 +75,7 @@ it("reads the nearest file up to the repository's root, and none above it", asyn
 it("knows the folder of a command only where all of it runs there", () => {
 	assert.equal(folderOf("npm test | tail"), ".");
 	assert.equal(folderOf("cd '/a b' && CI=1 npm test; echo $?"), "/a b");
+	assert.equal(folderOf("cd a; npm test 2>&1 | tail"), "a");
 	for (const text of [
 		"cd a && npm test; cd b && npm test",
 		"npm test && cd a",
@@ -74,6 +84,7 @@ it("knows the folder of a command only where all of it runs there", () => {
 		"(cd a && npm run build) && npm test",
 		"x=$(cd a && pwd); npm test",
 		"cd a | cat; npm test",
+		"cd a && true & npm test",
 		"env -C a npm test",
 		"make -C a test",
 		"bash -c 'cd a && npm test'",

@@ -20,7 +20,7 @@ const Said = obj({
 	writes: opt(arr(Command, { max: 20 })),
 });
 
-/** `problem`: why the file is not used; it then says nothing. */
+/** `problem`: why the file, or its `reuse`, is not used; that then says nothing. */
 export interface Repo {
 	readonly quick?: string;
 	readonly commands: readonly string[];
@@ -33,7 +33,7 @@ export const SILENT: Repo = { commands: [], reuse: [], writes: [] };
 
 /** Words of commands that are run for what they do, not for their answer. */
 const DOES =
-	/(^|[^a-z])((pre|post|re|un)?(build|deploy|releas|publish|migrat|install|seed|reset|clean)[a-z]*|(ci|gate|push|add|drop|start|serve|dev|fix|update|u)(?![a-z]))/i;
+	/(^|[^a-z])((pre|post|re|un)?(build|deploy|release|publish|migrate|install|seed|reset|clean)|ci|gate|push|add|drop|start|serve|dev|fix|update|u)(?![a-z])/i;
 const does = (command: string) => DOES.test(command.replace(/([a-z\d])([A-Z])/g, "$1 $2"));
 /** A folder below the root that may hold only output. */
 const isOutput = (path: string) =>
@@ -56,11 +56,14 @@ export function repoOf(text: string): Repo {
 	const commands = [...(full === undefined ? [] : [full]), ...heavy].map((each) => each.trim());
 	const none = [...commands, ...reuse].find((each) => !canBeHeavy(each));
 	if (none !== undefined) return wrong(`"${none}" would match nothing: name one command, without cd, variables or &&`);
+	const used = { commands, ...(quick === undefined ? {} : { quick }) };
+	/** The rest of the file still counts. */
+	const noReuse = (why: string): Repo => ({ ...SILENT, ...used, problem: `${REPO_FILE}: nothing is reused: ${why}` });
 	const acts = reuse.find(does);
-	if (acts !== undefined) return wrong(`"reuse" can't name "${acts}": it is run for what it does`);
+	if (acts !== undefined) return noReuse(`"reuse" can't name "${acts}": it is run for what it does`);
 	const kept = writes.find((each) => !isOutput(each));
-	if (kept !== undefined) return wrong(`"writes" can't name "${kept}": only a folder of output below the root`);
-	return { commands, reuse, writes, ...(quick === undefined ? {} : { quick }) };
+	if (kept !== undefined) return noReuse(`"writes" can't name "${kept}": only a folder of output below the root`);
+	return { ...used, reuse, writes };
 }
 
 /**

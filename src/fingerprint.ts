@@ -26,7 +26,7 @@ sub add { my $to = shift; $to->add(map { length($_) . ':' . $_ } @_) }
 add($key, $seed, $here, join(' ', POSIX::uname()));
 my $index = run(qw(git ls-files -s -z));
 none('it has a git submodule') if $index =~ /(?:^|\0)160000 /;
-add($key, $index, run(qw(git rev-parse HEAD)), run(qw(git rev-parse --abbrev-ref HEAD)), run(qw(git for-each-ref refs/tags)), run(qw(git config --list)));
+add($key, $index, run(qw(git rev-parse HEAD)), run(qw(git rev-parse --abbrev-ref HEAD)), run(qw(git for-each-ref refs/tags)), join("\n", grep { !/^(?:branch|remote)\./ } split /\n/, run(qw(git config --list))));
 my (%plain, %holds);
 for my $path (split /\0/, run(qw(git ls-files -z -c -o --exclude-standard))) {
 	none("another repository is inside: $path") if $path =~ m{/$};
@@ -82,10 +82,12 @@ sub led {
 }
 walk('.', 1);
 # Tools also read these above the repository, and in the person's own folder.
+my $above = qr/^(?:node_modules|package\.json|pnpm-workspace\.yaml|\.npmrc|\.yarnrc.*|tsconfig.*\.json|\.babelrc.*|babel\.config\..*|rust-toolchain.*|go\.work.*|\.tool-versions|\.nvmrc|\.node-version|\.python-version)$/;
 for (my $up = $top; $up =~ s{/[^/]*$}{};) {
-	for my $path (map { glob "\"$up\"/$_" } qw(node_modules package.json pnpm-workspace.yaml .npmrc .yarnrc* tsconfig*.json .babelrc* babel.config.*
-		.cargo/config* rust-toolchain* go.work* .tool-versions .nvmrc .node-version .python-version)) {
-		led($path);
+	for ([$up, $above], ["$up/.cargo", qr/^config/]) {
+		my ($folder, $name) = @$_;
+		opendir(my $open, "$folder/") or next;
+		led("$folder/$_") for sort grep { $_ =~ $name } readdir $open;
 	}
 }
 my $home = $ENV{HOME} // '';

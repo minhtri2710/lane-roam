@@ -19,7 +19,8 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { NodeExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
 import { fingerprint, same } from "../src/fingerprint.ts";
 
-const root = realpathSync(mkdtempSync(join(tmpdir(), "lane-print-")));
+/** Its name holds what a pattern would read as its own. */
+const root = join(realpathSync(mkdtempSync(join(tmpdir(), "lane-print-"))), "a[x] {b,c}");
 const repo = join(root, "repo");
 const at = (path: string) => join(repo, path);
 /** Without the settings of whoever runs the tests: their hooks would judge these commits. */

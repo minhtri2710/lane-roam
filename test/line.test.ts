@@ -224,6 +224,13 @@ it("lets a pass count again only for a command the repository names, while nothi
 	writeFileSync(join(gate, "outside"), "exit 1");
 	await runsNow("fresh, and failing", { fresh: true });
 	await runsNow("again after the failure");
+	writeFileSync(join(gate, "outside"), "true");
+	await runsNow("one that passes");
+	writeFileSync(join(gate, "outside"), "exit 1");
+	execFileSync("git", ["init", "-q", join(repo, "inner")]);
+	await runsNow("a failing one that can't be told apart");
+	rmSync(join(repo, "inner"), { recursive: true });
+	await runsNow("again after that failure");
 	inRepo("how", "echo x >> a.ts");
 	assert.match(await runsNow("one that changes the code"), /won't count again: files changed while it ran/);
 	await runsNow("again after that");
@@ -238,7 +245,7 @@ it("lets a pass count again only for a command the repository names, while nothi
 });
 
 it("keeps a pass for a day, from a session's own worker only", async () => {
-	const key = "a".repeat(64);
+	const [key, task] = ["a".repeat(64), "b".repeat(64)];
 	const passes = async (session: string) =>
 		(await server.client({ kind: "worker", session } as unknown as PiRoamPrincipal, context)).get(
 			Passed,
@@ -247,9 +254,9 @@ it("keeps a pass for a day, from a session's own worker only", async () => {
 		);
 	const own = await passes(h.session);
 	const at = epochNow();
-	await own.keep({ key, pass: { at, seconds: 5 } }, context);
-	assert.deepEqual(await own.find({ key }, context), [{ at, seconds: 5 }]);
-	await own.keep({ key, pass: { at: (at - COUNTS_MS) as typeof at, seconds: 5 } }, context);
-	assert.deepEqual(await own.find({ key }, context), []);
-	await assert.rejects(async () => (await passes("other")).find({ key }, context));
+	await own.keep({ task, key, pass: { at, seconds: 5 } }, context);
+	assert.deepEqual(await own.find({ task, key }, context), [{ at, seconds: 5 }]);
+	await own.keep({ task, key, pass: { at: (at - COUNTS_MS) as typeof at, seconds: 5 } }, context);
+	assert.deepEqual(await own.find({ task, key }, context), []);
+	await assert.rejects(async () => (await passes("other")).find({ task, key }, context));
 });

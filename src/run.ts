@@ -118,7 +118,7 @@ export function runTool(
 						await sayOver(ctx, mine);
 						return earlierAnswer(now.earlier);
 					}
-					if (now !== undefined && !(await reuse!.drop(now.print, run.context)))
+					if (now !== undefined && !(await reuse!.drop(run.context)))
 						notes.push(
 							"An earlier pass of this command could not be forgotten: if this run fails, use fresh: true next time.",
 						);
@@ -141,9 +141,9 @@ export function runTool(
 							...notes.map((message) => ({ severity: "info" as const, code: "lane", message })),
 						],
 					};
-					return ran.isError || result === undefined
-						? { ...answer, isError: true, ...(result === undefined ? {} : { structuredOutput: result }) }
-						: { ...answer, structuredOutput: notes.length === 0 ? result : { ...result, notes } };
+					if (result === undefined) return { ...answer, isError: true };
+					const said = { ...answer, structuredOutput: notes.length === 0 ? result : { ...result, notes } };
+					return ran.isError ? { ...said, isError: true } : said;
 				} catch (error) {
 					throw ended === "stopped" ? stoppedByPerson() : ended === "lost" ? lostTurn() : error;
 				} finally {

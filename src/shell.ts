@@ -285,7 +285,7 @@ function moves(words: readonly string[]): boolean {
 	return (
 		["cd", "pushd", "popd"].includes(name) ||
 		// As in `bash -c "cd …"`.
-		words.some((word) => /\bcd\s/.test(word)) ||
+		(words.some((word) => /^-\w*c$/.test(word)) && words.some((word) => /\bcd\s/.test(word))) ||
 		(words.some((word) => PROGRAMS.has(nameOf(word))) &&
 			words.some((word) => word.startsWith("-C") || ELSEWHERE.has(word.split("=", 1)[0]!)))
 	);
@@ -298,7 +298,7 @@ function moves(words: readonly string[]): boolean {
 export function folderOf(text: string): string | undefined {
 	const all = commandsOf(text);
 	if (all === undefined) return undefined;
-	const leads = /^\s*cd\s(?![^|&\n]*(?:\|(?!\|)|&(?!&)))/.test(text);
+	const leads = /^\s*cd\s/.test(text) && !/^[^|&;\n]*\|(?!\|)/.test(text) && !/(?<![&<>|])&(?![&>])/.test(text);
 	if ((leads ? all.slice(1) : all).some(moves)) return undefined;
 	if (!leads) return ".";
 	const [, folder, more] = all[0]!;
