@@ -80,6 +80,42 @@ read for a command whose folder isn't certain (`cd $DIR && …`, two `cd`, `pnpm
 - Another plugin that runs its checks with the agent's `bash` is refused too, and says so.
 - An agent without the lane's tool can't run them at all; the refusal tells it to say so.
 
+## Workers
+
+A command in the lane gets a number of workers that fits the machine it runs on, this one or another, in `LANE_WORKERS`:
+
+```text
+workers = min(cores / 2, memory / 4 GB), rounded down, at least 1
+```
+
+Half the cores, since the agents, their editors and servers, or production, run beside the lane. Half the memory, at 2 GB
+for each worker. A machine with 8 cores and 24 GB gives 4, one with 16 cores and 16 GB 4, one with 2 cores 1.
+
+| Tool | Gets the number by | Left alone where |
+| --- | --- | --- |
+| Vitest | `VITEST_MAX_WORKERS` | the command or any file of the repository (but Markdown and lock files) names workers, threads, forks or file parallelism |
+| Cargo | `CARGO_BUILD_JOBS`, `RUST_TEST_THREADS` | a `.cargo/config.toml` of the repository, above it or in Cargo's home names `jobs` or `RUST_TEST_THREADS`, or includes another file |
+| Go | `GOFLAGS=-p=…` | `go env GOFLAGS` says something |
+| Jest, Playwright, `node --test` | nothing: they read no variable for it | always |
+
+- A variable that is set already stays, and an option of the command wins (`cargo test -j 2`). The variables of Vitest and
+  Cargo would beat the repository's settings, also a `fileParallelism: false` that keeps tests of one database apart. So
+  a repository that sets anything of the kind anywhere gets none of them, for all its suites.
+- Vitest settings that come from a package outside the repository are not seen. Set `VITEST_MAX_WORKERS` there.
+- For the others, and for a repository with settings of its own, let these read `LANE_WORKERS`. Outside the lane it is
+  not set:
+
+```ts
+// playwright.config.ts; in vitest.config.ts the same as maxWorkers
+workers: process.env.LANE_WORKERS ? Number(process.env.LANE_WORKERS) : undefined,
+```
+
+```json
+"test": "node --test ${LANE_WORKERS:+--test-concurrency=$LANE_WORKERS}"
+```
+
+- A command whose folder isn't certain gets only `LANE_WORKERS`.
+
 ## When the lane is free again
 
 A place in the line is an object that the session's worker holds on the server for as long as the call runs. Nothing is
@@ -106,7 +142,7 @@ command starts on another machine. The daemon writes no file for this.
 - A command may run for an hour unless the agent gives another `timeout`. Waiting in line does not count.
 - The agents are told to use the lane; only a project's heavy commands are kept out of plain `bash`. Commands people
   start themselves are not in the line either.
-- A plugin that judges `bash` commands sees one more line before the command: the watcher's.
+- A plugin that judges `bash` commands sees two more lines before the command: the watcher's and the workers'.
 - A command that waits for a person's yes, because such a plugin asks, keeps the lane until it is answered or stopped,
   and its `timeout` counts only from the yes.
 - The watcher needs a machine where Pi Roam starts `bash` itself, on macOS or Linux.

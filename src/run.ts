@@ -21,6 +21,8 @@ import { type ConversationKey, conversationKey } from "@earendil-works/pi-roam/v
 import { chord } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool, type OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { Named, RUN_TOOL, Seat, SeatOver } from "../contract.ts";
+import { limitsOf } from "./limits.ts";
+import { folderOf } from "./shell.ts";
 import { keptCommand } from "./shown.ts";
 import { watched } from "./watched.ts";
 
@@ -88,7 +90,10 @@ export function runTool(
 				);
 				try {
 					// Rejected by the stop, it ends this call, which ends the bash call it left.
-					const ran = await api.executeTool("bash", { command: watched(command), timeout }, run.context);
+					const env = await harness()?.env(location, run.context);
+					const limits = env === undefined ? "" : await limitsOf(env, command, folderOf(command), run.context);
+					const whole = watched(limits + command);
+					const ran = await api.executeTool("bash", { command: whole, timeout }, run.context);
 					const result = ran.structuredOutput as Static<typeof Ran> | undefined;
 					// After a stop, a timeout or a lost link there is no exit code: the command may still run there.
 					if (typeof result?.exitCode === "number") await sayOver(ctx, mine);

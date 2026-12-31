@@ -213,8 +213,9 @@ describe("another machine", { concurrency: true, timeout: 280_000, skip: DAEMON 
 		await at.run("one", `echo $$ > ${at.file("first")}; sleep 2`);
 		await at.written("first");
 		assert.ok(Date.now() - startedAt >= 45_000, "after a start of Pi");
-		await at.run("two", at.probe);
+		await at.run("two", `${at.probe}; echo $LANE_WORKERS > ${at.file("workers")}`);
 		assert.ok((await seconds(async () => assert.equal(await at.written("next"), "alone"))) < 15);
+		assert.match(await at.written("workers"), /^[1-9]\d*$/);
 	});
 
 	it("waits for the command of a killed worker whose connection was lost with it", LONG, async () => {
