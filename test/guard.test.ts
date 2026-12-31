@@ -1,6 +1,6 @@
 // Heavy commands of a project: who sets them, and that no agent runs one with bash outside the lane.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, it } from "node:test";
@@ -34,6 +34,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxToolCall, type Message } from "@earendil-works/pi-roam/v1/worker";
 import { HeavyCommands, HeavyHere, LaneTools, RUN_TOOL } from "../contract.ts";
+import { REPO_FILE } from "../src/repo.ts";
 import { watched } from "../src/watched.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -147,6 +148,26 @@ it("holds a whole suite back from the start, until a person turns that default o
 	assert.match(await whole(), /ran /);
 	await turn(true);
 	assert.match(await whole(), /blocked/);
+});
+
+it("adds what the repository's own file names, says its quick check, and takes a broken file for none", async () => {
+	mkdirSync(join(dir, "repo/.pi"), { recursive: true });
+	const file = join(dir, "repo", REPO_FILE);
+	writeFileSync(file, '{ "quick": "echo quick", "heavy": ["echo verify"] }');
+	const blocked = await script(`return ${bash("cd repo && echo verify")}`);
+	assert.match(blocked, /blocked.*echo verify.*quick check is enough, with bash: echo quick/);
+	assert.match(await script(`return ${bash("echo verify")}`), /ran verify/, "in another folder");
+	assert.match(await script(`return ${bash("cd repo && npm test")}`), /blocked/, "the defaults stay");
+	writeFileSync(file, '{ "heavy": [');
+	assert.match(await script(`return ${bash("cd repo && echo verify")}`), /ran verify/);
+	assert.match(
+		await script(`return ${bash("cd repo && npm test")}`),
+		/blocked.*lane\.json is not used: it is no JSON/,
+	);
+	renameSync(join(dir, "repo/.pi"), join(dir, ".pi"));
+	assert.match(await script(`return ${bash("echo light")}`), /ran light/);
+	assert.match(h!.sections().get("heavy-lane") ?? "", /lane\.json is not used: it is no JSON.*Tell the person/);
+	rmSync(join(dir, ".pi"), { recursive: true });
 });
 
 it("lets the lane run it, and no bash call beside that one", async () => {

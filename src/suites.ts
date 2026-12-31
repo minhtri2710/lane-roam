@@ -96,6 +96,8 @@ const TOOLS: ReadonlyMap<string, Whole> = new Map([
 	["jest", JEST],
 ]);
 const MANAGERS = new Set(["npm", "pnpm", "yarn"]);
+/** Programs that can work in another folder than the one they are started in. */
+export const PROGRAMS: ReadonlySet<string> = new Set([...MANAGERS, "cargo", "go", "npx"]);
 /** What may stand between a program and its subcommand without choosing a package. */
 const MANAGER = whole(
 	"silent -s quiet -q recursive -r workspaces ws if-present color no-color",

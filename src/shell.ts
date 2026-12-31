@@ -1,4 +1,4 @@
-import { type Default, defaultOf, isRunOf, nameOf } from "./suites.ts";
+import { type Default, defaultOf, isRunOf, nameOf, PROGRAMS } from "./suites.ts";
 
 /** Thrown inside where a command is not understood: it then counts as no heavy one. */
 class Unread extends Error {}
@@ -274,6 +274,27 @@ function bare(words: readonly string[]): readonly string[] {
 		}
 		left = left.slice(at + (runner.words ?? 0));
 	}
+}
+
+/** Options of these name another folder to work in. */
+const ELSEWHERE = new Set(["-C", "--dir", "--cwd", "--prefix", "--manifest-path"]);
+
+/**
+ * The folder that the commands in `text` run in, as a leading `cd` names it, "." without one. Undefined where it is not
+ * certain that all of them run there.
+ */
+export function folderOf(text: string): string | undefined {
+	const all = commandsOf(text)?.map(bare);
+	if (all === undefined) return undefined;
+	const [first = [], ...rest] = all;
+	const others = first[0] === "cd" ? rest : all;
+	const moves = ([name, ...words]: readonly string[]) =>
+		["cd", "pushd", "popd"].includes(name ?? "") ||
+		(PROGRAMS.has(nameOf(name)) && words.some((word) => ELSEWHERE.has(word.split("=", 1)[0]!)));
+	if (others.some(moves)) return undefined;
+	if (first[0] !== "cd") return ".";
+	const [, folder, more] = first;
+	return folder === undefined || more !== undefined || folder === "-" || folder.includes(UNKNOWN) ? undefined : folder;
 }
 
 /** What is heavy where a session is: the commands named there, and the defaults but for those turned off. */

@@ -1,23 +1,36 @@
 // Keeps an agent's bash from running a heavy command of its project outside the lane.
 import { type Context, reportError, type SessionId, sleep, withCancel } from "@earendil-works/pi-roam/v1";
+import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { chord, type HookApi, hook, LiveDoc, type TaskId, ToolTask } from "@earendil-works/pi-roam/v1/worker";
+import type { OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { HeavyHere, RUN_TOOL } from "../contract.ts";
-import { type Heavy, heavyIn } from "./shell.ts";
+import { type Repo, repoAt } from "./repo.ts";
+import { folderOf, type Heavy, heavyIn } from "./shell.ts";
 
 /** How long a bash call waits for the server to say what is heavy, before it runs. */
 const ASK_MS = 5000;
 
 /** Refuses bash calls that would run a heavy command, but not the lane's own. */
-export const guard = (session: () => SessionId) =>
+export const guard = (session: () => SessionId, harness: () => OpenHarness | undefined) =>
 	hook(ToolTask, {
 		beforeTool: async (call, api, context) => {
 			if (call.name !== "bash") return undefined;
 			const { command } = call.arguments;
 			if (typeof command !== "string") return undefined;
-			const heavy = heavyIn(command, await heavyHere(session(), context));
+			const [here, repo] = await Promise.all([
+				heavyHere(session(), context),
+				repoOfCall(command, harness(), api, context),
+			]);
+			const all = { ...here, commands: [...here.commands, ...repo.commands] };
+			const heavy = heavyIn(command, all);
 			if (heavy === undefined || (call.parent && (await isLane(call.parent.taskId, api, context)))) return undefined;
 			const has = (await api.agent(context)).callable.some(({ name }) => name === RUN_TOOL);
-			return { block: has ? inLane(heavy) : noLane(heavy) };
+			const quick =
+				repo.quick === undefined || heavyIn(repo.quick, all) !== undefined
+					? ""
+					: ` While you change code, this repository's quick check is enough, with bash: ${repo.quick}`;
+			const problem = repo.problem === undefined ? "" : ` ${repo.problem}`;
+			return { block: (has ? inLane(heavy) : noLane(heavy)) + quick + problem };
 		},
 	});
 
@@ -29,6 +42,26 @@ async function isLane(task: TaskId, api: HookApi, context: Context): Promise<boo
 	const live = await api.snapshot(LiveDoc, api.conversationId, context);
 	const calls = [...(live?.tools ?? []), ...(live?.nestedTools ?? [])];
 	return calls.some(({ taskId, name }) => taskId === task && name === RUN_TOOL);
+}
+
+/** What the repository says that `command` works in. */
+async function repoOfCall(
+	command: string,
+	harness: OpenHarness | undefined,
+	api: HookApi,
+	context: Context,
+): Promise<Repo> {
+	const folder = folderOf(command);
+	if (folder === undefined) return { commands: [] };
+	try {
+		const location = await harness?.location(conversationKey(api.conversationId), context);
+		const env = location && (await harness?.env(location, context));
+		return env === undefined ? { commands: [] } : await repoAt(env, folder, context);
+	} catch (error) {
+		context.abortSignal?.throwIfAborted();
+		reportError("lane: reading the repository's file", error, context);
+		return { commands: [] };
+	}
 }
 
 const NOTHING: Heavy = { commands: [] };

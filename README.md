@@ -47,7 +47,30 @@ neither read nor change them, whatever their role. Of nested projects the neares
   `npm run test`. After a command of the tools above, or a script of npm, pnpm or yarn, a file or a filter still makes
   it a part, which runs with `bash`; of any other command every call counts. Leave out `cd`, variables, `timeout`,
   quotes and signs like `&&`: an entry with them would match nothing and is not saved.
-- It is found in each part of a chain, a subshell or `$(…)`, also after `cd … &&`, variables, `env`, `timeout`,
+### In the repository
+
+`.pi/lane.json`, in the folder of a command or above it up to the root of its git repository, says what only the project
+knows and goes with it to every machine. Every field may be left out:
+
+```json
+{
+	"quick": "pnpm vitest run --changed",
+	"full": "pnpm verify",
+	"heavy": ["pnpm e2e", "pnpm test:integration"]
+}
+```
+
+- `quick`: what to run while changing code. A refusal names it.
+- `full`: the whole suite, once before a merge. It is heavy too.
+- `heavy`: more heavy commands, for scripts whose name doesn't show it. Same rules as for the project's own list.
+
+The file only adds: it takes away no default and nothing that people listed. The nearest file counts, alone. One that can't
+be used holds nothing back and breaks no command; the agents' prompt and a refusal say what is wrong with it. It is not
+read for a command whose folder isn't certain (`cd $DIR && …`, two `cd`, `pnpm -C`).
+
+### What is found, and what passes
+
+- A heavy command is found in each part of a chain, a subshell or `$(…)`, also after `cd … &&`, variables, `env`, `timeout`,
   `caffeinate`, `nice`, `time`, `nohup`, `exec` and `command`. A command that only names it, as `rg "npm test"` or
   `git commit -m "npm test"`, runs.
 - This keeps order, it is no lock. What runs a heavy command in a roundabout way passes: a script, a Makefile, an alias,
