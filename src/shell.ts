@@ -1,0 +1,291 @@
+/** Thrown inside where a command is not understood: it then counts as no heavy one. */
+class Unread extends Error {}
+
+/** Stands in a word for what only the shell knows (a variable, a command's output). It matches nothing. */
+const UNKNOWN = "\0";
+const SPACE = /[ \t]/;
+const ENDS_WORD = /[\s;&|<>()]/;
+/** Words after which a command starts, as after a ";". */
+const BEFORE_COMMAND = new Set(["!", "{", "}", "if", "then", "elif", "else", "fi", "while", "until", "do", "done"]);
+/** What starts a construct that holds words which are no commands. */
+const NO_COMMAND = new Set(["for", "select", "function"]);
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/;
+
+/**
+ * The simple commands in bash's `text`, each as its words without quotes, also those in a subshell or in "$(…)".
+ * Undefined where the text is not understood.
+ */
+export function commandsOf(text: string): string[][] | undefined {
+	const found: string[][] = [];
+	try {
+		new Reader(text, found).list(false);
+		return found;
+	} catch {
+		// `Unread`, or nested deeper than the stack goes.
+		return undefined;
+	}
+}
+
+class Reader {
+	private at = 0;
+	private readonly text: string;
+	private readonly found: string[][];
+	/** Of the here-documents whose text begins at the next line. */
+	private readonly heredocs: { end: string; tabs: boolean; plain: boolean }[] = [];
+
+	constructor(text: string, found: string[][]) {
+		this.text = text;
+		this.found = found;
+	}
+
+	/** Reads commands to the end, or within parentheses to the one that closes them; an array's words are no `commands`. */
+	list(nested: boolean, commands = true): void {
+		let words: string[] = [];
+		const end = () => {
+			if (words.length > 0 && commands) this.found.push(words);
+			words = [];
+		};
+		while (this.at < this.text.length) {
+			const char = this.text[this.at]!;
+			if (SPACE.test(char)) this.at++;
+			else if (this.text.startsWith("\\\n", this.at)) this.at += 2;
+			else if (char === "\n") {
+				end();
+				this.at++;
+				this.skipHeredocs();
+			} else if (char === "#") this.at = this.to("\n");
+			else if (char === ")") {
+				if (!nested) throw new Unread();
+				end();
+				this.at++;
+				return;
+			} else if (char === "(") {
+				if (words.length === 0 && this.text[this.at + 1] === "(") this.arithmetic(this.at);
+				else {
+					end();
+					this.at++;
+					this.list(true);
+				}
+			} else if (char === "<" || char === ">" || this.text.startsWith("&>", this.at)) this.redirection();
+			else if (char === ";" || char === "&" || char === "|") {
+				end();
+				this.at++;
+			} else {
+				const from = this.at;
+				const word = this.word();
+				// A file descriptor, as in "2>&1".
+				if (/^\d+$/.test(word) && /[<>]/.test(this.text[this.at] ?? "")) continue;
+				if (this.text[this.at] === "(" && ASSIGNMENT.test(word)) {
+					this.at++;
+					this.list(true, false);
+					continue;
+				}
+				// A pattern, as in "!(a|b)".
+				if (this.text[this.at] === "(" && words.length > 0 && /[?*+@!]$/.test(word)) throw new Unread();
+				// Within it, "(" and "|" are no commands.
+				if (words.length === 0 && word === "[[") {
+					const close = /\s\]\](?=[\s;&|)]|$)/.exec(this.text.slice(this.at));
+					if (close === null) throw new Unread();
+					this.at += close.index + close[0].length;
+					continue;
+				}
+				// Its patterns end with a ")" that closes nothing.
+				if (words.length === 0 && this.text.slice(from, this.at) === "case") throw new Unread();
+				if (words.every((each) => each === "time") && BEFORE_COMMAND.has(this.text.slice(from, this.at))) continue;
+				words.push(word);
+			}
+		}
+		if (nested) throw new Unread();
+		end();
+	}
+
+	private to(what: string): number {
+		const at = this.text.indexOf(what, this.at);
+		return at === -1 ? this.text.length : at;
+	}
+
+	private word(): string {
+		let word = "";
+		while (this.at < this.text.length) {
+			const char = this.text[this.at]!;
+			if (ENDS_WORD.test(char)) break;
+			if (char === "\\") {
+				if (this.text[this.at + 1] !== "\n") word += this.text[this.at + 1] ?? "";
+				this.at += 2;
+			} else if (char === "'") word += this.single();
+			else if (char === '"') word += this.double();
+			else if (char === "$" && this.text[this.at + 1] === "'") {
+				this.at++;
+				while (++this.at < this.text.length && this.text[this.at] !== "'")
+					if (this.text[this.at] === "\\") this.at++;
+				if (this.at++ >= this.text.length) throw new Unread();
+				word += UNKNOWN;
+			} else if (char === "$" || char === "`") word += this.expansion();
+			else {
+				word += char;
+				this.at++;
+			}
+		}
+		return word;
+	}
+
+	private single(): string {
+		const from = this.at + 1;
+		const end = this.text.indexOf("'", from);
+		if (end === -1) throw new Unread();
+		this.at = end + 1;
+		return this.text.slice(from, end);
+	}
+
+	private double(): string {
+		let word = "";
+		this.at++;
+		while (this.at < this.text.length) {
+			const char = this.text[this.at]!;
+			if (char === '"') {
+				this.at++;
+				return word;
+			}
+			if (char === "\\") {
+				word += this.text[this.at + 1] ?? "";
+				this.at += 2;
+			} else if (char === "$" || char === "`") word += this.expansion();
+			else {
+				word += char;
+				this.at++;
+			}
+		}
+		throw new Unread();
+	}
+
+	/** Reads over a "$…" or "`…`", and finds the commands it runs. */
+	private expansion(): string {
+		if (this.text[this.at] === "`") {
+			let inner = "";
+			while (++this.at < this.text.length && this.text[this.at] !== "`") {
+				if (this.text[this.at] === "\\") this.at++;
+				inner += this.text[this.at] ?? "";
+			}
+			if (this.at++ >= this.text.length) throw new Unread();
+			new Reader(inner, this.found).list(false);
+		} else if (this.text.startsWith("$((", this.at)) this.arithmetic(this.at + 1);
+		else if (this.text.startsWith("$(", this.at)) {
+			this.at += 2;
+			this.list(true);
+		} else if (this.text.startsWith("${", this.at)) {
+			this.at += 2;
+			while (this.text[this.at] !== "}") {
+				const char = this.text[this.at];
+				if (char === undefined) throw new Unread();
+				if (char === "\\") this.at += 2;
+				else if (char === "'") this.single();
+				else if (char === '"') this.double();
+				else if (char === "$" || char === "`") this.expansion();
+				else this.at++;
+			}
+			this.at++;
+		} else this.at += /^\$(?:\w+|[@*#?$!-])?/.exec(this.text.slice(this.at, this.at + 200))![0].length;
+		return UNKNOWN;
+	}
+
+	/** Reads over a "((…))" at `from`. */
+	private arithmetic(from: number): void {
+		let open = 0;
+		for (this.at = from; this.at < this.text.length; this.at++) {
+			if (this.text[this.at] === "(") open++;
+			else if (this.text[this.at] === ")" && --open === 0) {
+				this.at++;
+				return;
+			}
+		}
+		throw new Unread();
+	}
+
+	/** Reads over a redirection and where it goes. */
+	private redirection(): void {
+		const [operator] = /^(?:&>>?|<<<|<<-?|<>|<&|>>|>&|>\||<|>)/.exec(this.text.slice(this.at, this.at + 3))!;
+		this.at += operator.length;
+		// "<(…)" and ">(…)" run commands.
+		if ((operator === "<" || operator === ">") && this.text[this.at] === "(") {
+			this.at++;
+			this.list(true);
+			return;
+		}
+		while (SPACE.test(this.text[this.at] ?? "")) this.at++;
+		const from = this.at;
+		const target = this.word();
+		if (operator !== "<<" && operator !== "<<-") return;
+		const plain = /['"\\]/.test(this.text.slice(from, this.at));
+		this.heredocs.push({ end: target, tabs: operator === "<<-", plain });
+	}
+
+	private skipHeredocs(): void {
+		for (const { end, tabs, plain } of this.heredocs.splice(0)) {
+			let body = "";
+			while (this.at < this.text.length) {
+				const to = this.to("\n");
+				const line = this.text.slice(this.at, to);
+				this.at = to + 1;
+				if ((tabs ? line.replace(/^\t+/, "") : line) === end) break;
+				body += `${line}\n`;
+			}
+			if (!plain) new Reader(body, this.found).expansions();
+		}
+	}
+
+	/** Reads text of which bash only runs the "$(…)" and "`…`". */
+	private expansions(): void {
+		while (this.at < this.text.length) {
+			const char = this.text[this.at];
+			if (char === "$" || char === "`") this.expansion();
+			else this.at += char === "\\" ? 2 : 1;
+		}
+	}
+}
+
+const TIMEOUT_TAKES = ["-k", "--kill-after", "-s", "--signal"];
+/** What runs the command after it, by name: which of its options take the next word, and how many words follow them. */
+const RUNNERS: ReadonlyMap<string, { readonly takes?: readonly string[]; readonly words?: number }> = new Map([
+	["env", { takes: ["-u", "--unset", "-C", "--chdir", "-S"] }],
+	["timeout", { takes: TIMEOUT_TAKES, words: 1 }],
+	["gtimeout", { takes: TIMEOUT_TAKES, words: 1 }],
+	["caffeinate", { takes: ["-t", "-w"] }],
+	["nice", { takes: ["-n", "--adjustment"] }],
+	["time", {}],
+	["nohup", {}],
+	["exec", { takes: ["-a"] }],
+	["command", {}],
+]);
+const nameOf = (word: string | undefined) => word?.slice(word.lastIndexOf("/") + 1) ?? "";
+
+/** A command without what only sets it up: variables, `env`, `timeout 60`, `caffeinate -i` and the like. */
+function bare(words: readonly string[]): readonly string[] {
+	let left = words;
+	for (;;) {
+		while (left[0] !== undefined && ASSIGNMENT.test(left[0])) left = left.slice(1);
+		const runner = RUNNERS.get(nameOf(left[0]));
+		if (runner === undefined) return left;
+		let at = 1;
+		while (left[at]?.startsWith("-")) {
+			// It only asks where the command is.
+			if (nameOf(left[0]) === "command" && /^-[vV]+$/.test(left[at]!)) return [];
+			at += runner.takes?.includes(left[at]!) ? 2 : 1;
+		}
+		left = left.slice(at + (runner.words ?? 0));
+	}
+}
+
+/** The one of `heavy` that bash would run for `text`: a command that starts with its words. */
+export function heavyIn(text: string, heavy: readonly string[]): string | undefined {
+	const run = (commandsOf(text) ?? []).map(bare).filter(([first]) => first !== undefined && !NO_COMMAND.has(first));
+	return heavy.find((each) => {
+		const [name, ...rest] = each.split(/\s+/);
+		return run.some(
+			([first, ...after]) =>
+				(first === name || nameOf(first) === name) && rest.every((word, index) => word === after[index]),
+		);
+	});
+}
+
+/** Whether `command` can be listed as heavy: the words of one command, without what only sets it up. */
+export const canBeHeavy = (command: string) => heavyIn(command, [command]) !== undefined;

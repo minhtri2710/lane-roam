@@ -20,6 +20,26 @@ session. You see the command only if you may read the session; other sessions sh
 
 A place's Settings, under Agent tools, switches the tool off there.
 
+### Heavy commands of a project
+
+A project's Settings, under Agent tools, Heavy lane, take a list of heavy commands, one per line: `npm test`,
+`cargo test`. Agents and subagents in the project can't run them with `bash`: the call is refused and says to use the
+lane. The list is empty until a person fills it, and then nothing is refused. Editors of the project change it, others
+there see it; agents can neither read nor change it, whatever their role. Of nested projects the nearest one counts.
+
+- An entry is the words a command starts with. `npm test` also stands for `npm test -- one.test.ts`, but not for
+  `npm run test`: name that too if you use it. Leave out `cd`, variables, `timeout`, quotes and signs like `&&`: an
+  entry with them would match nothing and is not saved.
+- It is found in each part of a chain, a subshell or `$(…)`, also after `cd … &&`, variables, `env`, `timeout`,
+  `caffeinate`, `nice`, `time`, `nohup`, `exec` and `command`. A command that only names it, as `rg "npm test"` or
+  `git commit -m "npm test"`, runs.
+- This keeps order, it is no lock. What runs a heavy command in a roundabout way passes: a script, a Makefile, an alias,
+  `bash -c "…"`, `xargs`, a terminal that an agent opens. So does a command that can't be read, one with `case`, and any
+  command while the server doesn't answer. A session that is moved out of the project leaves its list.
+- Commands that people type themselves are never refused.
+- Another plugin that runs its checks with the agent's `bash` is refused too, and says so.
+- An agent without the lane's tool can't run them at all; the refusal tells it to say so.
+
 ## When the lane is free again
 
 A place in the line is an object that the session's worker holds on the server for as long as the call runs. Nothing is
@@ -32,7 +52,7 @@ about a second once its worker is gone, and each command starts two seconds afte
 ## Good to know
 
 - A command may run for an hour unless the agent gives another `timeout`. Waiting in line does not count.
-- The agents are told to use the lane; nothing stops one from running a test suite with plain `bash`. Commands people
+- The agents are told to use the lane; only a project's heavy commands are kept out of plain `bash`. Commands people
   start themselves are not in the line either.
 - A plugin that judges `bash` commands sees one more line before the command: the watcher's.
 - A command that waits for a person's yes, because such a plugin asks, keeps the lane until it is answered or stopped,

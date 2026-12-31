@@ -9,6 +9,7 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { LANE_SWITCHES, LaneTools, RUN_TOOL } from "./contract.ts";
 import { lanePlugin } from "./plugin.ts";
+import { guard } from "./src/guard.ts";
 import { runTool } from "./src/run.ts";
 
 const RULE =
@@ -46,6 +47,7 @@ export default defineFacet((host) => {
 					),
 				],
 			}),
+			defineExtension({ name: lanePlugin.id("guard"), hooks: [guard(() => runtime.value.session)] }),
 		]);
 	});
 });

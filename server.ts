@@ -26,6 +26,7 @@ import { callerKey, SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { LANE_SWITCHES, Lane, LaneTools, Named, Seat, SeatAgent, SeatCommand, SeatId, SeatRow } from "./contract.ts";
 import { lanePlugin } from "./plugin.ts";
+import { serveHeavy } from "./src/heavy.ts";
 
 const Switches = lanePlugin.thingValue(LaneTools, "switches", switchesValue(LANE_SWITCHES));
 
@@ -117,6 +118,7 @@ export const byReader: Admit<typeof SeatAgent, PiRoamPrincipal> = ({ session }, 
 
 export default defineFacet((host) => {
 	serveToolSwitches(host, LaneTools, LANE_SWITCHES, Switches);
+	serveHeavy(host);
 
 	host.serve(Line, (_params, self) => {
 		const marks = self.document(Marks);

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Added: a project's heavy commands. People list them in its settings; agents can't run them with `bash` there and are
+  told to use the lane. The list is empty at first, so nothing changes until then.
 - Added: the line names the subagent that runs a command.
 - Changed: those waiting are folded under "5 waiting", and a leading `cd … &&`, `caffeinate -i` and `timeout N` are left
   out of the command shown. What runs is unchanged.
