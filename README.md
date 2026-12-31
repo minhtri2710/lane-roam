@@ -6,7 +6,8 @@ and tests fail for no reason of their own. With this plugin they take turns.
 ## Use
 
 Agents get one tool, `run`, behind code mode in `beowulf__lane__tools`, and a line in their prompt that says when to
-use it: for whole test suites, browser tests and full builds. It waits for its turn, runs the command with the agent's
+use it: for whole test suites, browser tests and full builds, and the whole suite once, before a merge, unless CI is about
+to run it. It waits for its turn, runs the command with the agent's
 own `bash`, and answers what `bash` answers. Subagents and all sessions on a machine share its line, first come, first
 served.
 

@@ -8,6 +8,7 @@
 - Added: a repository names its quick check, its whole suite and more heavy commands in `.pi/lane.json`.
 - Added: a command in the lane is told how many workers fit its machine: Vitest, Cargo and Go by their own variables,
   others by `LANE_WORKERS`, which a project's settings can read. A number set already stays.
+- Changed: the agents' prompt also says to run only the related tests while changing code, and the whole suite once.
 - Added: a project's heavy commands. People list more of them in its settings.
 - Fixed: on another machine a command could start beside one whose worker was killed, whose link was lost, or that was
   stopped or ran out of time without the machine hearing of it. The next one now waits 45 seconds unless the command's

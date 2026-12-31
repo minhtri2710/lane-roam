@@ -148,5 +148,8 @@ await ${RUN}({ command: "sleep 3" });`,
 });
 
 it("tells agents when to use it", () => {
-	assert.match(h.sections().get("heavy-lane") ?? "", new RegExp(`whole test suites.*${RUN_TOOL}`));
+	assert.match(
+		h.sections().get("heavy-lane") ?? "",
+		new RegExp(`whole test suites.*${RUN_TOOL}.*once, before a merge`),
+	);
 });

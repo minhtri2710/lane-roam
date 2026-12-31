@@ -16,7 +16,8 @@ import { runTool } from "./src/run.ts";
 const RULE =
 	`Run heavy commands (whole test suites, browser tests, full builds) with \`${RUN_TOOL}\`, not with bash: agents on ` +
 	"this machine take turns there, so they don't slow each other down or make each other's tests fail. Quick checks (one " +
-	"test file, a type check) and servers stay in bash.";
+	"test file, a type check) and servers stay in bash. While you change code, run only the tests it touches; the whole " +
+	"suite once, before a merge, and not here at all when CI is about to run it.";
 
 export default defineFacet((host) => {
 	contribute(host, lanePlugin.id("agents"), (self) => {
