@@ -1,11 +1,29 @@
 // One session's agent and its subagents in the lane: the order, what a run answers, and that every end frees it.
 import assert from "node:assert/strict";
-import { copyFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+	copyFileSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, type FolderPath, sleep, until, withTicks } from "@earendil-works/pi-roam/v1";
+import {
+	BACKGROUND_CONTEXT as context,
+	epochNow,
+	type FolderPath,
+	type PiRoamPrincipal,
+	sleep,
+	until,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import {
@@ -19,10 +37,14 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxToolCall, type Message } from "@earendil-works/pi-roam/v1/worker";
-import { Lane, RUN_TOOL, SeatAgent } from "../contract.ts";
+import { Lane, Passed, RUN_TOOL, SeatAgent } from "../contract.ts";
+import { COUNTS_MS } from "../src/passed.ts";
+import { REPO_FILE } from "../src/repo.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const RUN = `tools.${RUN_TOOL}`;
+/** Commits without the settings and hooks of whoever runs the tests. */
+const PLAIN = ["-c", "user.name=a", "-c", "user.email=a@b", "-c", "core.hooksPath=/dev/null"];
 
 let server: TestServer;
 let h: TestHarness;
@@ -148,5 +170,108 @@ await ${RUN}({ command: "sleep 3" });`,
 });
 
 it("tells agents when to use it", () => {
-	assert.match(h.sections().get("heavy-lane") ?? "", new RegExp(`whole test suites.*${RUN_TOOL}`));
+	assert.match(
+		h.sections().get("heavy-lane") ?? "",
+		new RegExp(`whole test suites.*${RUN_TOOL}.*once, before a merge`),
+	);
+});
+
+it("lets a pass count again only for a command the repository names, while nothing changed", async () => {
+	const repo = join(dir, "repo");
+	mkdirSync(join(repo, ".pi"), { recursive: true });
+	execFileSync("git", ["init", "-q", repo]);
+	const inRepo = (path: string, text: string) => writeFileSync(join(repo, path), text);
+	inRepo("a.ts", "one");
+	// It notes its runs outside the repository, and does what "how" says.
+	const runs = join(gate, "runs");
+	writeFileSync(runs, "");
+	inRepo("suite.sh", `echo run >> ${runs}; echo output; . ./how`);
+	inRepo("how", "true");
+	inRepo(REPO_FILE, '{ "reuse": ["sh suite.sh"] }');
+	execFileSync("git", ["add", "."], { cwd: repo });
+	execFileSync("git", [...PLAIN, "commit", "-qm", "a"], { cwd: repo });
+	const lane = async (args: object = {}) => {
+		const call = JSON.stringify({ command: "cd repo && sh suite.sh", ...args });
+		const { text } = await script(`return await ${RUN}(${call})
+	.then((ran) => "exit " + ran.exitCode + ": " + ran.output + (ran.notes ?? ""), (error) => String(error));`);
+		return text;
+	};
+	const count = () => readFileSync(runs, "utf8").split("\n").length - 1;
+	const runsNow = async (what: string, args?: object) => {
+		const before = count();
+		const said = await lane(args);
+		assert.equal(count(), before + 1, `${what}: ${said}`);
+		assert.doesNotMatch(said, /EARLIER/, what);
+		return said;
+	};
+	const countsAgain = async () => {
+		const before = count();
+		const said = await lane();
+		assert.equal(count(), before, said);
+		assert.match(
+			said,
+			/exit 0: Not run now\. This is an EARLIER result: "sh suite\.sh" passed here at 20\d\d-.*fresh: true/,
+		);
+		assert.doesNotMatch(said, /output$/m);
+	};
+	await runsNow("the first");
+	await countsAgain();
+	await runsNow("fresh", { fresh: true });
+	await runsNow("one with more to it", { command: "cd repo && sh suite.sh | cat" });
+	await runsNow("one with another word", { command: "cd repo && sh suite.sh more" });
+	inRepo("a.ts", "two");
+	await runsNow("a changed file");
+	await countsAgain();
+	inRepo("how", "exit 1");
+	await runsNow("a failing one");
+	await runsNow("again after a failure");
+	// What no file shows, as a database: it is only told by the run.
+	inRepo("how", `. ${join(gate, "outside")}`);
+	writeFileSync(join(gate, "outside"), "true");
+	await runsNow("one that depends on something outside");
+	await countsAgain();
+	writeFileSync(join(gate, "outside"), "exit 1");
+	await runsNow("fresh, and failing", { fresh: true });
+	await runsNow("again after the failure");
+	writeFileSync(join(gate, "outside"), "true");
+	await runsNow("one that passes");
+	writeFileSync(join(gate, "outside"), "exit 1");
+	execFileSync("git", ["init", "-q", join(repo, "inner")]);
+	await runsNow("a failing one that can't be told apart");
+	rmSync(join(repo, "inner"), { recursive: true });
+	await runsNow("again after that failure");
+	writeFileSync(join(gate, "outside"), "true");
+	await runsNow("one that passes");
+	writeFileSync(join(gate, "outside"), "exit 1");
+	symlinkSync(repo, join(dir, "link"));
+	await runsNow("a failing one by a link", { command: "cd link && sh suite.sh", fresh: true });
+	await runsNow("again by the folder itself");
+	inRepo("how", "echo x >> a.ts");
+	assert.match(await runsNow("one that changes the code"), /won't count again: files changed while it ran/);
+	await runsNow("again after that");
+	inRepo("how", "sleep 60");
+	await runsNow("one cut off", { timeout: 1 });
+	await runsNow("again after that", { timeout: 1 });
+	inRepo("how", "true");
+	inRepo(REPO_FILE, "{}");
+	await runsNow("one no longer named");
+	await runsNow("again");
+	assert.deepEqual(server.errors, []);
+});
+
+it("keeps a pass for a day, from a session's own worker only", async () => {
+	const [key, task] = ["a".repeat(64), "b".repeat(64)];
+	const passes = async (session: string) =>
+		(await server.client({ kind: "worker", session } as unknown as PiRoamPrincipal, context)).get(
+			Passed,
+			{ session: h.session },
+			context,
+		);
+	const own = await passes(h.session);
+	const at = epochNow();
+	await own.keep({ task, key, pass: { at, seconds: 5 } }, context);
+	assert.deepEqual(await own.find({ task, key }, context), [{ at, seconds: 5 }]);
+	await own.keep({ task, key, pass: { at: (at - COUNTS_MS) as typeof at, seconds: 5 } }, context);
+	assert.deepEqual(await own.find({ task, key }, context), []);
+	await assert.rejects(async () => (await passes("other")).find({ task, key }, context));
 });

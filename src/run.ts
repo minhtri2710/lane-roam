@@ -1,4 +1,5 @@
 import {
+	arr,
 	bool,
 	type Ctx,
 	described,
@@ -21,6 +22,10 @@ import { type ConversationKey, conversationKey } from "@earendil-works/pi-roam/v
 import { chord } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool, type OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { Named, RUN_TOOL, Seat, SeatOver } from "../contract.ts";
+import { limitsOf } from "./limits.ts";
+import { repoAt, SILENT } from "./repo.ts";
+import { reuseOf } from "./reuse.ts";
+import { folderOf } from "./shell.ts";
 import { keptCommand } from "./shown.ts";
 import { watched } from "./watched.ts";
 
@@ -32,7 +37,11 @@ const SETTLE_MS = 2000;
 const OVER_MS = 5000;
 
 /** What the agent's bash answers scripts with. */
-const Ran = obj({ output: str(), truncated: bool(), fullOutputPath: opt(str()), exitCode: int() }, { open: true });
+/** What bash answers, and what the lane has to say about the repository's file or an earlier pass. */
+const Ran = obj(
+	{ output: str(), truncated: bool(), fullOutputPath: opt(str()), exitCode: int(), notes: opt(arr(str())) },
+	{ open: true },
+);
 
 /**
  * `harness`: the session's open harness, which knows where a conversation works. `agentOf`: the name of the subagent a
@@ -58,11 +67,27 @@ export function runTool(
 					`Seconds the command may run, not counting the wait for its turn (${TIMEOUT_S} when left out).`,
 				),
 			),
+			fresh: opt(
+				described(
+					bool(),
+					"true: runs it also where the repository lets an earlier pass count (the answer then says so).",
+				),
+			),
 		}),
 		structuredOutputSchema: Ran,
-		execute: async ({ command, timeout = TIMEOUT_S }, api, context) => {
+		execute: async ({ command, timeout = TIMEOUT_S, fresh = false }, api, context) => {
 			const location = await harness()?.location(conversationKey(api.conversationId), context);
 			if (location === undefined) throw invalid("args", "You have no machine to run commands on.");
+			const folder = folderOf(command);
+			const env = await harness()?.env(location, context);
+			const repo = env === undefined || folder === undefined ? SILENT : await repoAt(env, folder, context);
+			const notes: string[] = repo.problem === undefined ? [] : [repo.problem];
+			const reuse =
+				env === undefined || folder === undefined
+					? undefined
+					: reuseOf({ env, folder, command, repo }, { session: session(), machine: location.machine });
+			const already = fresh ? undefined : (await reuse?.look(context))?.earlier;
+			if (already !== undefined) return earlierAnswer(already);
 			// The seat is held for this scope: it goes with the call, however it ends, and with this worker.
 			return chord(async (ctx) => {
 				const mine = { session: session(), seat: uuidv7() };
@@ -87,18 +112,38 @@ export function runTool(
 					() => {},
 				);
 				try {
+					// Again, as the wait may have been long, and another agent may have just run it.
+					const now = await reuse?.look(run.context);
+					if (!fresh && now?.earlier !== undefined) {
+						await sayOver(ctx, mine);
+						return earlierAnswer(now.earlier);
+					}
+					if (now !== undefined && !(await reuse!.drop(run.context)))
+						notes.push(
+							"An earlier pass of this command could not be forgotten: if this run fails, use fresh: true next time.",
+						);
+					const limits = env === undefined ? "" : await limitsOf(env, command, folder, run.context);
+					const startedAt = Date.now();
+					const whole = watched(limits + command);
 					// Rejected by the stop, it ends this call, which ends the bash call it left.
-					const ran = await api.executeTool("bash", { command: watched(command), timeout }, run.context);
+					const ran = await api.executeTool("bash", { command: whole, timeout }, run.context);
 					const result = ran.structuredOutput as Static<typeof Ran> | undefined;
 					// After a stop, a timeout or a lost link there is no exit code: the command may still run there.
 					if (typeof result?.exitCode === "number") await sayOver(ctx, mine);
+					if (now !== undefined && result?.exitCode === 0) {
+						const not = await reuse!.keep(now.print, startedAt, run.context);
+						if (not !== undefined) notes.push(`This pass won't count again: ${not}`);
+					}
 					const answer = {
 						output: [{ type: "text" as const, text: result?.output ?? "" }],
-						diagnostics: ran.diagnostics,
+						diagnostics: [
+							...ran.diagnostics,
+							...notes.map((message) => ({ severity: "info" as const, code: "lane", message })),
+						],
 					};
-					return ran.isError || result === undefined
-						? { ...answer, isError: true, ...(result === undefined ? {} : { structuredOutput: result }) }
-						: { ...answer, structuredOutput: result };
+					if (result === undefined) return { ...answer, isError: true };
+					const said = { ...answer, structuredOutput: notes.length === 0 ? result : { ...result, notes } };
+					return ran.isError ? { ...said, isError: true } : said;
 				} catch (error) {
 					throw ended === "stopped" ? stoppedByPerson() : ended === "lost" ? lostTurn() : error;
 				} finally {
@@ -108,6 +153,11 @@ export function runTool(
 		},
 	});
 }
+
+const earlierAnswer = (text: string) => ({
+	output: [{ type: "text" as const, text }],
+	structuredOutput: { output: text, truncated: false, exitCode: 0 },
+});
 
 /** Says that the command is over. Unsaid, the next one on another machine only waits longer. */
 const sayOver = (ctx: Call, mine: ParamsOf<typeof SeatOver>) =>

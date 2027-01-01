@@ -1,3 +1,5 @@
+import { type Default, defaultOf, isRunOf, nameOf, PROGRAMS } from "./suites.ts";
+
 /** Thrown inside where a command is not understood: it then counts as no heavy one. */
 class Unread extends Error {}
 
@@ -256,7 +258,6 @@ const RUNNERS: ReadonlyMap<string, { readonly takes?: readonly string[]; readonl
 	["exec", { takes: ["-a"] }],
 	["command", {}],
 ]);
-const nameOf = (word: string | undefined) => word?.slice(word.lastIndexOf("/") + 1) ?? "";
 
 /** A command without what only sets it up: variables, `env`, `timeout 60`, `caffeinate -i` and the like. */
 function bare(words: readonly string[]): readonly string[] {
@@ -275,17 +276,52 @@ function bare(words: readonly string[]): readonly string[] {
 	}
 }
 
-/** The one of `heavy` that bash would run for `text`: a command that starts with its words. */
-export function heavyIn(text: string, heavy: readonly string[]): string | undefined {
+/** Options of these name another folder to work in. */
+const ELSEWHERE = new Set(["--dir", "--directory", "--chdir", "--cwd", "--prefix", "--manifest-path"]);
+
+/** Whether a command may move itself or what comes after it to another folder. */
+function moves(words: readonly string[]): boolean {
+	const [name = ""] = bare(words);
+	return (
+		["cd", "pushd", "popd"].includes(name) ||
+		// As in `bash -c "cd …"` and `eval "cd …"`.
+		(words.some((word) => /^-\w*c\w*$/.test(word) || word === "eval") && words.some((word) => /\bcd\s/.test(word))) ||
+		(words.some((word) => PROGRAMS.has(nameOf(word))) &&
+			words.some((word) => word.startsWith("-C") || ELSEWHERE.has(word.split("=", 1)[0]!)))
+	);
+}
+
+/**
+ * The folder that the commands in `text` run in, as a leading `cd` names it, "." without one. Undefined where it is not
+ * certain that all of them run there: a `cd` in a subshell, a pipe or the background moves only itself.
+ */
+export function folderOf(text: string): string | undefined {
+	const all = commandsOf(text);
+	if (all === undefined) return undefined;
+	const leads =
+		/^\s*cd\s/.test(text) && !/^(?:[^|&;\n]|[<>]&|&>)*\|(?!\|)/.test(text) && !/(?<![&<>|])&(?![&>])/.test(text);
+	if ((leads ? all.slice(1) : all).some(moves)) return undefined;
+	if (!leads) return ".";
+	const [, folder, more] = all[0]!;
+	return folder === undefined || more !== undefined || folder.startsWith("-") || folder.includes(UNKNOWN)
+		? undefined
+		: folder;
+}
+
+/** What is heavy where a session is: the commands named there, and the defaults but for those turned off. */
+export interface Heavy {
+	readonly commands: readonly string[];
+	/** Undefined: no defaults. */
+	readonly off?: readonly Default[];
+}
+
+/** The heavy command that bash would run for `text`: an entry of `commands`, or the words of a default. */
+export function heavyIn(text: string, { commands, off }: Heavy): string | undefined {
 	const run = (commandsOf(text) ?? []).map(bare).filter(([first]) => first !== undefined && !NO_COMMAND.has(first));
-	return heavy.find((each) => {
-		const [name, ...rest] = each.split(/\s+/);
-		return run.some(
-			([first, ...after]) =>
-				(first === name || nameOf(first) === name) && rest.every((word, index) => word === after[index]),
-		);
-	});
+	const named = commands.find((each) => run.some((words) => isRunOf(each.split(/\s+/), words)));
+	if (named !== undefined || off === undefined) return named;
+	return run.map(defaultOf).find((found) => found !== undefined && !off.includes(found.id))?.name;
 }
 
 /** Whether `command` can be listed as heavy: the words of one command, without what only sets it up. */
-export const canBeHeavy = (command: string) => heavyIn(command, [command]) !== undefined;
+export const canBeHeavy = (command: string) => heavyIn(command, { commands: [command] }) !== undefined;

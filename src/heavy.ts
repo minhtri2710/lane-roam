@@ -2,6 +2,8 @@
 import {
 	type Admit,
 	allow,
+	arr,
+	bool,
 	constant,
 	deny,
 	type FacetHost,
@@ -12,14 +14,17 @@ import {
 	type PiRoamPrincipal,
 	type Reference,
 	SessionId,
+	type Static,
+	str,
 	Workspace,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { callerOfPrincipal, givesTo, WorkspaceKindOf } from "@earendil-works/pi-roam/v1/server";
-import { Commands, HeavyCommands, HeavyHere } from "../contract.ts";
+import { Commands, DefaultId, HeavyCommands, HeavyHere, Here } from "../contract.ts";
 import { lanePlugin } from "../plugin.ts";
 import { canBeHeavy } from "./shell.ts";
+import { DEFAULTS } from "./suites.ts";
 
 const Projects = obj({ projects: map(Commands) });
 const Kept = lanePlugin.document("heavy", {
@@ -31,13 +36,27 @@ const Kept = lanePlugin.document("heavy", {
 	checkpointWhen: () => true,
 });
 
-const Heavy = lanePlugin.local("heavy", {
+/** The defaults turned off, by project. Ids as plain text: one that a later version doesn't know is left out when read. */
+const Off = obj({ projects: map(arr(str())) });
+const KeptOff = lanePlugin.document("defaults-off", {
 	version: 1,
+	schema: Off,
+	initial: () => ({ projects: {} }),
+	persist: true,
+	checkpointWhen: () => true,
+});
+const offIn = ({ projects }: Static<typeof Off>, project: string) =>
+	DEFAULTS.filter((id) => projects[project]?.includes(id));
+
+const Heavy = lanePlugin.local("heavy", {
+	version: 2,
 	params: {},
 	members: {
 		kept: Projects,
+		off: Off,
 		set: method(obj({ project: WorkspaceId, commands: Commands })),
-		of: method(obj({ session: SessionId }), Commands),
+		turn: method(obj({ project: WorkspaceId, id: DefaultId, on: bool() })),
+		of: method(obj({ session: SessionId }), Here),
 	},
 });
 
@@ -54,8 +73,10 @@ const byProject: Admit<typeof HeavyCommands, PiRoamPrincipal> = ({ project }, pr
 export function serveHeavy(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(Heavy, (_params, self) => {
 		const kept = self.document(Kept);
+		const off = self.document(KeptOff);
 		return {
 			kept,
+			off,
 			set: ({ project, commands }, ctx) =>
 				self.tx(async (tx) => {
 					const { projects } = await tx.draft(kept);
@@ -70,17 +91,28 @@ export function serveHeavy(host: FacetHost<PiRoamPrincipal>): void {
 					else projects[project] = [...new Set(said)];
 					return null;
 				}, ctx),
+			turn: ({ project, id, on }, ctx) =>
+				self.tx(async (tx) => {
+					const { projects } = await tx.draft(off);
+					const left = (projects[project] ?? []).filter((each) => each !== id);
+					if (!on) left.push(id);
+					if (left.length === 0) delete projects[project];
+					else projects[project] = left;
+					return null;
+				}, ctx),
 			of: async ({ session }, ctx) => {
-				if (Object.keys(kept.value.projects).length === 0) return [];
+				const none = { commands: [], off: [] };
+				if ([kept, off].every(({ value }) => Object.keys(value.projects).length === 0)) return none;
 				let at: WorkspaceId | null = session;
 				while (at !== null) {
 					const info: Reference<typeof Workspace>["info"]["value"] = (await ctx.get(Workspace, { workspace: at }))
 						.info.value;
-					if (!info.present) return [];
-					if (info.kind === Project.name) return kept.value.projects[at] ?? [];
+					if (!info.present) return none;
+					if (info.kind === Project.name)
+						return { commands: kept.value.projects[at] ?? [], off: offIn(off.value, at) };
 					at = info.parent;
 				}
-				return [];
+				return none;
 			},
 		};
 	});
@@ -91,7 +123,9 @@ export function serveHeavy(host: FacetHost<PiRoamPrincipal>): void {
 			const heavy = self.get(Heavy, {});
 			return {
 				commands: self.derive([heavy.kept], ([{ projects }]) => projects[project] ?? []),
+				off: self.derive([heavy.off], ([off]) => offIn(off, project)),
 				set: ({ commands }, ctx) => heavy.set({ project, commands }, ctx),
+				turn: ({ id, on }, ctx) => heavy.turn({ project, id, on }, ctx),
 			};
 		},
 		{ admit: byProject },
