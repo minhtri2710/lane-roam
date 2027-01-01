@@ -14,6 +14,7 @@ import {
 	SessionId,
 	type Static,
 	str,
+	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
@@ -84,6 +85,19 @@ export const SeatAgent = lanePlugin.remote("seat-agent", {
 	ticks: { read: { gives: ["agent"] } },
 });
 
+/**
+ * Where a seat's worker says that its command gave an exit code. Beside `Seat` for the reason `Named` is; without it, on
+ * another machine, the command counts as one that may still run.
+ */
+export const SeatOver = lanePlugin.remote("seat-over", {
+	version: 1,
+	params: { session: SessionId, seat: SeatId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {},
+	methods: { over: method(obj({})) },
+});
+
 /** What a seat runs, for those who may read its session; those who may stop the session may stop it. */
 export const SeatCommand = lanePlugin.remote("seat-command", {
 	version: 1,
@@ -93,4 +107,28 @@ export const SeatCommand = lanePlugin.remote("seat-command", {
 	state: { command: str() },
 	methods: { end: method(obj({})) },
 	ticks: { read: { gives: ["command"] }, stop: { gives: ["end"] } },
+});
+
+/** Commands that agents may only run in the lane, each by the words it starts with: "npm test". */
+export const Commands = arr(str({ min: 1, max: 200 }), { max: 50 });
+
+/** A project's heavy commands, none until a person sets some. For the people there; no agent is let in. */
+export const HeavyCommands = lanePlugin.remote("heavy-commands", {
+	version: 1,
+	params: { project: WorkspaceId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { commands: Commands },
+	methods: { set: method(obj({ commands: Commands })) },
+	ticks: { edit: { gives: ["set"] } },
+});
+
+/** The heavy commands where a session is, for its own worker: those of the nearest project above it. */
+export const HeavyHere = lanePlugin.remote("heavy-here", {
+	version: 1,
+	params: { session: SessionId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {},
+	methods: { now: method(obj({}), Commands) },
 });

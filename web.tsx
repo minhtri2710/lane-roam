@@ -4,6 +4,7 @@ import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { switchesPage } from "@earendil-works/pi-roam/v1/web/harness";
 import { type CardCall, type Label, toolCard } from "@earendil-works/pi-roam/v1/web/transcript";
 import { LANE_SWITCHES, LaneTools, RUN_TOOL } from "./contract.ts";
+import { HeavySetting } from "./heavy.tsx";
 import { LaneSection } from "./lane.tsx";
 import { messages } from "./messages.ts";
 import { lanePlugin } from "./plugin.ts";
@@ -45,5 +46,6 @@ export default defineFacet((_host, self) => {
 		note: messages.message("toolsNote"),
 		hiddenLine: messages.message("toolsHidden"),
 		labels: { run: { label: messages.message("toolRun") } },
+		more: HeavySetting,
 	});
 });

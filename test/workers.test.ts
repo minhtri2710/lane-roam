@@ -2,6 +2,7 @@
 // Pi free it, and no command of a lost worker goes on.
 import assert from "node:assert/strict";
 import {
+	appendFileSync,
 	cpSync,
 	existsSync,
 	mkdtempSync,
@@ -27,8 +28,10 @@ import {
 	ThingsList,
 	until,
 	uuidv7,
+	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -42,7 +45,7 @@ import {
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
-import { Lane, RUN_TOOL, SeatCommand, type SeatRow } from "../contract.ts";
+import { HeavyCommands, Lane, RUN_TOOL, SeatCommand, type SeatRow } from "../contract.ts";
 
 type Call = Ctx<PiRoamPrincipal>;
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -72,7 +75,7 @@ async function asOwner<A>(act: (ctx: Call) => Promise<A>): Promise<A> {
 }
 
 /** A new session whose agent runs `command` in the lane once asked. */
-async function sessionRunning(name: string, command: string): Promise<SessionId> {
+async function sessionRunning(name: string, command: string, at?: WorkspaceId): Promise<SessionId> {
 	const by = { kind: "person", person: owner.person } as const;
 	const pi = await t.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
 	const code = `return await tools.${RUN_TOOL}({ command: ${JSON.stringify(command)} });`;
@@ -83,7 +86,7 @@ async function sessionRunning(name: string, command: string): Promise<SessionId>
 	);
 	const session = await t.host.root(async (ctx) => {
 		const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
-		const args = { workspace: pi, name, input: { model }, by };
+		const args = { workspace: at ?? pi, name, input: { model }, by };
 		return sessionOf((await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, args, ctx)).workspace);
 	}, context);
 	await asOwner(async (ctx) => {
@@ -216,5 +219,28 @@ it("keeps the place of a running command when an update lost the marks", async (
 	await stop();
 	assert.equal(await alive("next"), true);
 	assert.equal(await alive("runner"), false);
+	await stop();
+	assert.deepEqual(t.errors, []);
+});
+
+it("runs a project's heavy command whose call waited over an update", async () => {
+	const by = { kind: "person", person: owner.person } as const;
+	const project = await t.host.root(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const args = { workspace: await things.pi({}, ctx), name: "App", input: { folder: dir }, by };
+		return (await makeWorkspace(things, Project, args, ctx)).workspace;
+	}, context);
+	await asOwner(async (ctx) => {
+		const edit = withTicks(await ctx.get(HeavyCommands, { project }), "edit")!;
+		await edit.set({ commands: ["echo heavy"] }, ctx);
+	});
+	const holder = await sessionRunning("Holder", staying("holder"));
+	await lane("it runs", runs(holder));
+	await sessionRunning("Heavy", `echo heavy > ${dir}/heavy`, project);
+	await lane("the heavy one waits", (seats) => seats.length === 2);
+	appendFileSync(join(plugin, "worker.ts"), "\nexport const anew = 1;\n");
+	await t.apply(context);
+	await stop();
+	assert.equal(await written("heavy"), "heavy\n");
 	assert.deepEqual(t.errors, []);
 });

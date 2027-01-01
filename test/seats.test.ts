@@ -28,8 +28,8 @@ import {
 	withCancel,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
-import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
+import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	owner as machineOwner,
@@ -38,7 +38,7 @@ import {
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
-import { Seat, SeatCommand } from "../contract.ts";
+import { Seat, SeatCommand, SeatOver } from "../contract.ts";
 import { byReader } from "../server.ts";
 import { turnOf } from "../src/run.ts";
 
@@ -49,6 +49,7 @@ let t: TestServer;
 let owner: PagePerson;
 let dir: string;
 let plugin: string;
+let machine: MachineId;
 
 before(async () => {
 	dir = realpathSync(mkdtempSync(join(tmpdir(), "lane-seats-")));
@@ -59,6 +60,10 @@ before(async () => {
 	symlinkSync(join(ROOT, "node_modules"), join(plugin, "node_modules"));
 	t = await testServer({ plugins: [plugin] }, context);
 	owner = await machineOwner(t, context);
+	machine = await t.host.root(async (ctx) => {
+		const { thing } = await ctx.get(OneThing, { kind: ThisDevice.name });
+		return (await until(thing, (id) => id !== "", within("This device", ctx))) as MachineId;
+	}, context);
 });
 after(async () => {
 	await t?.close(context);
@@ -77,15 +82,15 @@ function madeSession(name: string): Promise<SessionId> {
 /** Runs `act` as `session`'s worker would, on a link of its own. */
 const asWorker = async <A>(session: SessionId, act: (ctx: Call) => Promise<A>): Promise<A> =>
 	(await t.client({ kind: "worker", session } as never, context)).root(act, context);
-const hold = (session: SessionId, seat: string, ctx: Call) =>
-	ctx.get(Seat, { session, machine: "machine" as MachineId, seat, command: seat });
+const hold = (session: SessionId, seat: string, ctx: Call, on = machine) =>
+	ctx.get(Seat, { session, machine: on, seat, command: seat });
 
-/** Loads the server's part anew without the marks it kept, as an update from a version that kept none does. */
-function forgetMarks() {
+/** Loads the server's part anew without the document it kept, as an update from a version that had none does. */
+function forget(name: "marks" | "remote") {
 	const file = join(plugin, "server.ts");
 	const code = readFileSync(file, "utf8");
-	assert.match(code, /document\("marks"/);
-	writeFileSync(file, code.replace('document("marks"', 'document("marks-anew"'));
+	assert.ok(code.includes(`document("${name}"`));
+	writeFileSync(file, code.replace(`document("${name}"`, `document("${name}-anew"`));
 }
 
 it("gives the subagent's name only to a person who may read the session", () => {
@@ -136,7 +141,9 @@ it("lets no one start beside a stopped command that still holds its seat", async
 			await until(held.turn, ({ stopped }) => stopped, within("the stop", first));
 			assert.equal(await next.start({}, second), false);
 			held.release();
+			const from = Date.now();
 			await until(next.turn, ({ ahead }) => ahead === 0, within("its turn", second));
+			assert.ok(Date.now() - from < 5000, "on this machine none waits as on another");
 			assert.equal(await next.start({}, second), true);
 		}),
 	);
@@ -217,7 +224,7 @@ it("lets no one start after an update that lost the marks before the one that ru
 				},
 				() => {},
 			);
-			forgetMarks();
+			forget("marks");
 			const applied = t.apply(context);
 			await until(back.turn, ({ started }) => !started, within("the reload", first));
 			await sleep(3000, context);
@@ -230,6 +237,34 @@ it("lets no one start after an update that lost the marks before the one that ru
 			await taking;
 			assert.equal(taken, true);
 			waiting.cancel();
+		}),
+	);
+	assert.deepEqual(t.errors, []);
+});
+
+it("keeps the place on another machine of a command that an older version started, until it is surely over", async () => {
+	const [one, two] = [await madeSession("Older"), await madeSession("Newer")];
+	const far = "far" as MachineId;
+	await asWorker(one, (first) =>
+		asWorker(two, async (second) => {
+			const held = await hold(one, "older", first, far);
+			await until(held.turn, ({ ahead }) => ahead === 0, within("the wait after a start of Pi", first));
+			assert.equal(await held.start({}, first), true);
+			const next = await hold(two, "newer", second, far);
+			let taken = false;
+			const taking = turnOf(next, async () => {}, second).then(() => {
+				taken = true;
+			});
+			forget("remote");
+			await t.apply(context);
+			// Longer than the wait after an update: only what the server took over keeps the place.
+			await sleep(50_000, context);
+			held.release();
+			await sleep(5000, context);
+			assert.equal(taken, false);
+			assert.equal(await next.start({}, second), false);
+			await (await first.get(SeatOver, { session: one, seat: "older" })).over({}, first);
+			await taking;
 		}),
 	);
 	assert.deepEqual(t.errors, []);
