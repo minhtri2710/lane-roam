@@ -1,7 +1,9 @@
 // Which bash commands count as a heavy one.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 import { it } from "node:test";
-import { canBeHeavy, commandsOf, heavyIn } from "../src/shell.ts";
+import { canBeHeavy, heavyIn } from "../src/shell.ts";
 import { DEFAULTS, type Default } from "../src/suites.ts";
 import { watched } from "../src/watched.ts";
 
@@ -88,36 +90,69 @@ it("lets pass what only names one, another command, and what it can't read", () 
 	assert.equal(heavyIn("npm test", { commands: [] }), undefined);
 });
 
-it("reads any text without failing", () => {
-	const parts = [
-		"npm test",
-		"'",
-		'"',
-		"$(",
-		")",
-		"(",
-		"`",
-		"${",
-		"}",
-		"<<E",
-		"\n",
-		"\\",
-		"&&",
-		"|",
-		">",
-		"$",
-		"#",
-		"$'",
-	];
+/** What the reader makes of each text, read in a process with little memory and time. */
+function readAll(texts: readonly string[]) {
+	const ran = spawnSync(
+		process.execPath,
+		["--max-old-space-size=128", "--disable-warning=ExperimentalWarning", join(import.meta.dirname, "reads.node.ts")],
+		{ input: JSON.stringify(texts), encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL", maxBuffer: 2 ** 28 },
+	);
+	const read = ran.stdout.split("\n").slice(0, -1);
+	assert.equal(read.length, texts.length, `never ends: ${JSON.stringify(texts[read.length])}`);
+	assert.equal(ran.status, 0, ran.stderr);
+	return read.map((line) => JSON.parse(line) as { commands?: string[][]; folder?: string });
+}
+
+/** Every character that JavaScript counts as a space and bash as a part of a word. */
+const ODD_SPACES = Array.from({ length: 0x10000 }, (_, code) => String.fromCharCode(code)).filter(
+	(char) => /\s/.test(char) && !" \t\n".includes(char),
+);
+
+it("reads a space that bash knows as none as a part of the word", () => {
+	assert.ok(["\r", "\f", "\v", "\u00a0", "\u2028", "\u3000", "\ufeff"].every((char) => ODD_SPACES.includes(char)));
+	const read = readAll(
+		ODD_SPACES.flatMap((char) => [
+			`echo ok${char}\nnpm test`,
+			`${char}npm test${char}`,
+			`ls > ${char}a; ls 2>${char}`,
+			`echo "$(ls ${char})" <<E${char}\n$(pwd${char})\nE${char}\nls`,
+		]),
+	).map(({ commands }) => commands);
+	assert.deepEqual(
+		read,
+		ODD_SPACES.flatMap((char) => [
+			[
+				["echo", `ok${char}`],
+				["npm", "test"],
+			],
+			[[`${char}npm`, `test${char}`]],
+			[["ls"], ["ls"]],
+			[["ls", char], ["echo", "\0"], [`pwd${char}`], ["ls"]],
+		]),
+	);
+});
+
+it("finds a pipe after any number of redirections at once", () => {
+	const many = `cd a ${">&>".repeat(5_000)}`;
+	assert.deepEqual(
+		readAll([many, `${many} | ls`]).map(({ folder }) => folder),
+		["a", undefined],
+	);
+});
+
+it("comes to the end of any text", () => {
+	const signs = "' \" $( ) ( ` } ${ <<E <<- E \\ && & | ; < > >& &> $ # $' $(( [[ ]] (( { ! a= 2 case time";
+	const parts = ["npm test", "cd a", "\n", "\t", ...signs.split(" "), ...ODD_SPACES];
 	let seed = 7;
 	const next = () => {
 		seed = (seed * 48271) % 2147483647;
 		return seed;
 	};
-	for (let round = 0; round < 20_000; round++) {
-		const text = Array.from({ length: next() % 9 }, () => parts[next() % parts.length]).join(next() % 2 ? "" : " ");
-		commandsOf(text);
-	}
+	readAll(
+		Array.from({ length: 50_000 }, () =>
+			Array.from({ length: next() % 16 }, () => parts[next() % parts.length]).join(next() % 2 ? "" : " "),
+		),
+	);
 });
 
 it("tells an entry that could match nothing", () => {

@@ -110,6 +110,18 @@ it("is another one after each change that may matter", async () => {
 	assert.notEqual(await key({ ...process.env, PATH }), without, "a program");
 });
 
+it("stays when output changes beside a tracked file in its folder", async () => {
+	writeFileSync(at("coverage/.gitkeep"), "");
+	git("add", "-f", "coverage/.gitkeep");
+	const first = await print();
+	writeFileSync(at("coverage/report.txt"), String(Math.random()));
+	mkdirSync(at("coverage/html"));
+	writeFileSync(at("coverage/html/index.html"), "one");
+	assert.ok(same(first, await print()));
+	writeFileSync(at("coverage/.gitkeep"), "two");
+	assert.notEqual(await key(), "key" in first && first.key, "the tracked file");
+});
+
 it("tells a change that was put back while the command ran", async () => {
 	const first = await print();
 	const text = readFileSync(at("src/a.ts"));
