@@ -6,7 +6,8 @@ class Unread extends Error {}
 /** Stands in a word for what only the shell knows (a variable, a command's output). It matches nothing. */
 const UNKNOWN = "\0";
 const SPACE = /[ \t]/;
-const ENDS_WORD = /[\s;&|<>()]/;
+/** Not "\s": to bash a carriage return, a form feed or a no-break space is a part of the word. */
+const ENDS_WORD = /[ \t\n;&|<>()]/;
 /** Words after which a command starts, as after a ";". */
 const BEFORE_COMMAND = new Set(["!", "{", "}", "if", "then", "elif", "else", "fi", "while", "until", "do", "done"]);
 /** What starts a construct that holds words which are no commands. */
@@ -75,6 +76,8 @@ class Reader {
 			} else {
 				const from = this.at;
 				const word = this.word();
+				// Else this would go round forever.
+				if (this.at === from) throw new Unread();
 				// A file descriptor, as in "2>&1".
 				if (/^\d+$/.test(word) && /[<>]/.test(this.text[this.at] ?? "")) continue;
 				if (this.text[this.at] === "(" && ASSIGNMENT.test(word)) {

@@ -29,6 +29,8 @@
   seconds above, so make it while the lane is empty.
 - Fixed: after a short loss of the link to Pi, Stop no longer reached a running command.
 - Fixed: `npm run link` made links that lead nowhere when Pi Roam is not installed; it says so now.
+- Fixed: a command with a carriage return, a form feed or a no-break space outside quotes, as `echo ok\r\n`, hung the
+  session. These are now a part of the word, as in bash.
 
 ## [0.1.0]
 
