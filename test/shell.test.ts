@@ -132,6 +132,14 @@ it("reads a space that bash knows as none as a part of the word", () => {
 	);
 });
 
+it("finds a pipe after any number of redirections at once", () => {
+	const many = `cd a ${">&>".repeat(5_000)}`;
+	assert.deepEqual(
+		readAll([many, `${many} | ls`]).map(({ folder }) => folder),
+		["a", undefined],
+	);
+});
+
 it("comes to the end of any text", () => {
 	const signs = "' \" $( ) ( ` } ${ <<E <<- E \\ && & | ; < > >& &> $ # $' $(( [[ ]] (( { ! a= 2 case time";
 	const parts = ["npm test", "cd a", "\n", "\t", ...signs.split(" "), ...ODD_SPACES];

@@ -301,8 +301,11 @@ function moves(words: readonly string[]): boolean {
 export function folderOf(text: string): string | undefined {
 	const all = commandsOf(text);
 	if (all === undefined) return undefined;
+	// Each character can be read in one way only: with two, ">&>>&>…" takes twice as long for every ">&>".
 	const leads =
-		/^\s*cd\s/.test(text) && !/^(?:[^|&;\n]|[<>]&|&>)*\|(?!\|)/.test(text) && !/(?<![&<>|])&(?![&>])/.test(text);
+		/^\s*cd\s/.test(text) &&
+		!/^(?:[^|&;\n]|(?<=[<>])&|(?<![<>])&(?=>))*\|(?!\|)/.test(text) &&
+		!/(?<![&<>|])&(?![&>])/.test(text);
 	if ((leads ? all.slice(1) : all).some(moves)) return undefined;
 	if (!leads) return ".";
 	const [, folder, more] = all[0]!;

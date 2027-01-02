@@ -31,6 +31,7 @@
 - Fixed: `npm run link` made links that lead nowhere when Pi Roam is not installed; it says so now.
 - Fixed: a command with a carriage return, a form feed or a no-break space outside quotes, as `echo ok\r\n`, hung the
   session. These are now a part of the word, as in bash.
+- Fixed: a `cd` with a few dozen redirections in a row, as `>&>>&>…`, hung the session.
 
 ## [0.1.0]
 
