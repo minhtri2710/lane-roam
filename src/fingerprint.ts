@@ -43,7 +43,7 @@ sub outside {
 	walk($path, 0) if -d _;
 }
 sub walk {
-	my ($folder, $own) = @_;
+	my ($folder, $own, $written) = @_;
 	opendir(my $open, $folder) or none("$folder can't be read");
 	my @names = sort grep { $_ ne '.' && $_ ne '..' } readdir $open;
 	closedir $open;
@@ -52,7 +52,8 @@ sub walk {
 		next if $path eq '.git';
 		none('it has more than 500,000 files') if ++$count > 500_000;
 		my $plain = $own && $plain{$path};
-		next if $own && !$plain && !$holds{$path} && grep { $path eq $_ } @writes;
+		my $output = $written || grep { $path eq $_ } @writes;
+		next if $own && $output && !$plain && !$holds{$path};
 		my @is = lstat $path or none("$path went away");
 		if (-l _) {
 			my $to = readlink($path) // '';
@@ -61,7 +62,7 @@ sub walk {
 			outside($real) if defined $real && -e $real && index("$real/", "$top/") != 0;
 		} elsif (-d _) {
 			add($key, 'folder', $path);
-			walk($path, $own);
+			walk($path, $own, $output);
 		} else {
 			add($still, $path, stamp(\@is));
 			add($key, $path, stamp(\@is)) if !$plain;

@@ -32,6 +32,7 @@
 - Fixed: a command with a carriage return, a form feed or a no-break space outside quotes, as `echo ok\r\n`, hung the
   session. These are now a part of the word, as in bash.
 - Fixed: a `cd` with a few dozen redirections in a row, as `>&>>&>…`, hung the session.
+- Fixed: a pass never counted again where git tracks a file in a folder named in `writes`, as `coverage/.gitkeep`.
 
 ## [0.1.0]
 
